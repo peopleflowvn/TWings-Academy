@@ -131,11 +131,11 @@ def learner_with_two_registrations(page: Page):
     page.goto(f"{BASE}/app/sales/learners")
     page.wait_for_selector("tr:has-text('Nguyễn Văn An')", timeout=20000)
     page.locator("tr:has-text('Nguyễn Văn An')").click()
-    page.wait_for_selector("text=Khóa đã đăng ký (2)", timeout=20000)
-    page.locator("button:has-text('Thông tin cá nhân')").click()
+    page.wait_for_selector("button:has-text('Khóa học'):has-text('2')", timeout=20000)  # two registrations
+    page.locator("button:has-text('Hồ sơ & CV')").click()
     page.locator("label:has-text('Ngành học') input").fill("Kế toán")
-    page.locator("button:has-text('Lưu thông tin')").click()
-    page.wait_for_selector("text=Đã lưu", timeout=20000)
+    page.locator("button:has-text('Lưu thay đổi')").click()
+    page.wait_for_selector("text=Đã lưu và đồng bộ", timeout=20000)
 
 
 @step
