@@ -1,5 +1,7 @@
 """Courses typed in from the course sheets (docs/Thong tin khoa hoc*): manage.py import_courses."""
 
+from datetime import timedelta
+
 import pytest
 from django.core.management import call_command
 
@@ -30,7 +32,10 @@ def test_import_creates_the_courses_once_and_publishes_what_is_ready():
     assert Course.objects.count() == 10 and Instructor.objects.count() == 4 and Cohort.objects.count() == 10
     assert Course.objects.filter(status="published").count() == 10  # every course passes the checklist
     assert Instructor.objects.get(name="Vũ Thu Phương").avatar == "https://x/a.jpg"  # staff's photo kept
-    assert Cohort.objects.on_website().count() == 10
+    # On the site while recruiting: checked on the day before the earliest deadline / start in the sheets
+    # (the classes there are real ones, so their dates pass).
+    first_day = min(d for c in Cohort.objects.all() for d in (c.registration_deadline, c.start_date) if d)
+    assert Cohort.objects.on_website(today=first_day - timedelta(days=1)).count() == 10
 
 
 def test_the_stand_in_instructor_of_the_first_import_is_replaced():
