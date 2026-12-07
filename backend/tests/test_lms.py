@@ -168,6 +168,26 @@ def test_sync_command_backfills_paid_orders(fake_moodle, course, settings):
     assert LmsEnrollment.objects.get().status == "done"
 
 
+def test_paused_auto_enrolment_sends_nothing_until_turned_on(
+    fake_moodle, course, settings, django_capture_on_commit_callbacks
+):
+    from apps.notifications.models import EmailLog
+
+    settings.LMS_AUTO_ENROLL_ORDERS = False  # LMS not open yet
+    with django_capture_on_commit_callbacks(execute=True):
+        order = _paid_order(course)
+    call_command("sync_lms_enrollments")
+    enrollment = LmsEnrollment.objects.get(order=order)
+    assert (enrollment.status, enrollment.attempts) == ("pending", 0)
+    assert "Tạm dừng" in enrollment.last_error
+    assert fake_moodle.users == [] and not EmailLog.objects.filter(template_code="lms_access").exists()
+
+    settings.LMS_AUTO_ENROLL_ORDERS = True
+    call_command("sync_lms_enrollments")
+    assert LmsEnrollment.objects.get(order=order).status == "done"
+    assert EmailLog.objects.filter(template_code="lms_access").count() == 1
+
+
 def test_rest_parameters_use_php_array_syntax(settings, monkeypatch):
     settings.MOODLE_INTERNAL_URL, settings.MOODLE_WS_TOKEN = "http://lms:8080/learn", "tok"
     settings.MOODLE_HOST = "tuyensinh.example.vn"

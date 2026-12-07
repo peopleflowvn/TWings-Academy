@@ -214,8 +214,21 @@ def _enrol(user_id: int, course_id: int) -> None:
     )
 
 
-def process(enrollment: LmsEnrollment) -> LmsEnrollment:
+PAUSED = "Tạm dừng ghi danh tự động (LMS chưa mở) – có thể ghi danh tay"
+
+
+def auto_enroll_paused() -> bool:
+    return not settings.LMS_AUTO_ENROLL_ORDERS
+
+
+def process(enrollment: LmsEnrollment, *, manual: bool = False) -> LmsEnrollment:
+    """`manual`: staff asked for it (enrols even while automatic enrolment of orders is paused)."""
     order = enrollment.order  # None for a corporate learner
+    if order is not None and not manual and auto_enroll_paused():
+        # No Moodle account, no e-mail; stays pending, enrolled once the switch is turned on.
+        enrollment.status, enrollment.last_error = "pending", PAUSED
+        enrollment.save()
+        return enrollment
     if not enrollment.may_study:
         enrollment.status = "skipped"
         enrollment.last_error = "Đơn chưa thanh toán" if order else "Học viên không còn trong danh sách lớp"
@@ -409,9 +422,10 @@ def provision_cohort(cohort) -> dict:
 
 def retry_pending(limit: int = 50) -> dict:
     counts = {"done": 0, "failed": 0, "skipped": 0, "waiting": 0}
-    queryset = LmsEnrollment.objects.filter(
-        status__in=("pending", "failed"), attempts__lt=MAX_ATTEMPTS
-    ).with_learning_data()[:limit]
+    queryset = LmsEnrollment.objects.filter(status__in=("pending", "failed"), attempts__lt=MAX_ATTEMPTS)
+    if auto_enroll_paused():
+        queryset = queryset.filter(order__isnull=True)
+    queryset = queryset.with_learning_data()[:limit]
     for enrollment in queryset:
         result = process(enrollment)
         counts[result.status] = counts.get(result.status, 0) + 1

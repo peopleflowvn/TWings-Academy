@@ -317,6 +317,10 @@ CHECKOUT_HOLD_HOURS = env.int("CHECKOUT_HOLD_HOURS", default=72)
 MOODLE_INTERNAL_URL = env("MOODLE_INTERNAL_URL", default="")  # e.g. http://lms:8080/learn
 MOODLE_WS_TOKEN = env("MOODLE_WS_TOKEN", default="")
 MOODLE_HOST = env("MOODLE_HOST", default="")  # Moodle's canonical site hostname (Host header)
+# Paid orders (B2C) enrolled on Moodle automatically, with the "your course is open" e-mail and Moodle's
+# password e-mail. Off while the LMS is not ready: paid orders wait as "pending" (paused) and staff
+# may still enrol / e-mail one by hand; turning it on enrols the backlog (sync_lms_enrollments).
+LMS_AUTO_ENROLL_ORDERS = env.bool("LMS_AUTO_ENROLL_ORDERS", default=False)
 # Admissions: hours to call back a new website lead (working hours 8:00-20:00 local).
 LEAD_RESPONSE_HOURS = env.int("LEAD_RESPONSE_HOURS", default=4)
 # Canonical address of the public site (canonical URLs, share links, sitemap).

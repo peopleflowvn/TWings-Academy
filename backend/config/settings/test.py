@@ -31,4 +31,5 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "login": "10000/min",
     "track": "10000/min",
 }
+LMS_AUTO_ENROLL_ORDERS = True  # the LMS tests cover the automatic flow
 YOUTUBE_CHECK = False  # no calls to YouTube from tests (tests patch catalog.youtube)

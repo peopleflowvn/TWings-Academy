@@ -134,7 +134,7 @@ class OrderLearningActionView(_LmsView):
                 )
             enrollment = enrollment or LmsEnrollment.objects.create(order=order)
             enrollment.status = "pending"
-            process(enrollment)
+            process(enrollment, manual=True)
             if enrollment.status != "done":
                 raise serializers.ValidationError({"detail": enrollment.last_error or "Ghi danh thất bại."})
         elif action == "unenroll":
