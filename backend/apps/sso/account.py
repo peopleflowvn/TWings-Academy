@@ -401,7 +401,6 @@ class DossierView(_LearnerView):
         return Response(dossier_data(order))
 
 
-CV_TYPES = {b"%PDF": "pdf", b"PK\x03\x04": "docx"}
 MAX_CV_BYTES = 5 * 1024 * 1024
 
 
@@ -423,11 +422,13 @@ class CvUploadView(_LearnerView):
             return error
         upload = request.FILES.get("file")
         if upload is None or upload.size > MAX_CV_BYTES:
-            return Response({"detail": "Chọn tệp CV (PDF hoặc DOCX, tối đa 5 MB)."}, status=400)
-        head = upload.read(4)
-        ext = CV_TYPES.get(head)
-        if ext is None:
-            return Response({"detail": "Chỉ nhận CV dạng PDF hoặc DOCX."}, status=400)
+            return Response({"detail": "Chọn tệp CV (PDF, Word hoặc Excel, tối đa 5 MB)."}, status=400)
+        from apps.crm.cv_import import EXTENSIONS, CvError, kind_of
+
+        try:
+            ext = EXTENSIONS[kind_of(upload.read())]  # by content: a .docx and a .xlsx are both zip files
+        except CvError as exc:
+            return Response({"detail": str(exc)}, status=400)
         upload.seek(0)
         storage = storages["private"]
         learner = _learner(order)

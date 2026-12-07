@@ -55,6 +55,17 @@ class Learner(BaseModel):
     contact_person_phone = models.CharField(max_length=32, blank=True)
     contact_relation = models.CharField(max_length=50, blank=True)
     cv_link = models.CharField(max_length=500, blank=True)
+    # Read from the CV / the bank application form (apps.crm.cv_import), editable on the learner page.
+    birth_place = models.CharField(max_length=200, blank=True)
+    issued_date = models.DateField(null=True, blank=True)  # of the CCCD
+    marital_status = models.CharField(max_length=50, blank=True)
+    desired_position = models.CharField(max_length=300, blank=True)
+    desired_location = models.CharField(max_length=200, blank=True)
+    expected_salary = models.CharField(max_length=100, blank=True)
+    work_experience = models.TextField(blank=True)
+    certificates = models.TextField(blank=True)
+    # What the last CV read gave beyond those fields (schooling, jobs, family…): JSON, encrypted.
+    cv_details = EncryptedTextField(blank=True)
     # The consultant who looks after this person (each registration also has its own).
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="learners"

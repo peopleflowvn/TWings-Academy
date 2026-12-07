@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import ActionPermission
@@ -15,8 +16,8 @@ from .learners import CONTACT_FIELDS, PERSON_FIELDS, merge_learners, update_lear
 from .lists import PERSON_LIST_FIELDS, NormalizeListFields
 from .models import Activity, Appointment, Learner, Order, Placement
 
-# Identity documents and addresses: on one learner's page only, never in the list.
-PRIVATE_FIELDS = ("citizen_id", "permanent_address", "current_residence")
+# Identity documents, addresses and what the CV told: on one learner's page only, never in the list.
+PRIVATE_FIELDS = ("citizen_id", "permanent_address", "current_residence", "cv_details", "work_experience")
 
 
 class LearnerSerializer(NormalizeListFields, serializers.ModelSerializer):
@@ -25,6 +26,19 @@ class LearnerSerializer(NormalizeListFields, serializers.ModelSerializer):
     registrations = serializers.IntegerField(read_only=True, default=0)
     paid_registrations = serializers.IntegerField(read_only=True, default=0)
     last_registration_at = serializers.DateTimeField(read_only=True, default=None)
+    cv_details = serializers.SerializerMethodField()
+    has_cv = serializers.SerializerMethodField()
+
+    def get_cv_details(self, learner) -> dict:
+        import json
+
+        try:
+            return json.loads(learner.cv_details) if learner.cv_details else {}
+        except ValueError:
+            return {}
+
+    def get_has_cv(self, learner) -> bool:
+        return learner.cv_link.startswith("private:")
 
     class Meta:
         model = Learner
@@ -77,6 +91,7 @@ class LearnerViewSet(
         "update": ["crm.edit_status"],
         "partial_update": ["crm.edit_status"],
         "merge": ["crm.assign_pic"],
+        "cv": ["crm.view_leads"],  # download; upload / read again: crm.edit_status (checked in the action)
         "destroy": ["crm.delete_lead"],  # and super admin only (perform_destroy)
     }
     filterset_fields = ["owner"]
@@ -191,6 +206,77 @@ class LearnerViewSet(
             learner.save(update_fields=["note", "updated_at"])
         update_learner(learner, values)  # and every registration of the person
         audit(self.request, "learner.update", learner, fields=sorted(values))
+
+    @action(detail=True, methods=["get", "post"], parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def cv(self, request, pk=None):
+        """
+        GET: the learner's CV file. POST: a CV (`file`; none = the one kept, read again) is kept in private
+        storage and read (apps.crm.cv_import): what it says comes back for staff to review and save.
+        """
+        import json
+        import secrets
+
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import storages
+        from django.http import FileResponse, Http404
+
+        from .cv_import import EXTENSIONS, CvError, extract, kind_of
+        from .lists import values
+
+        learner = self.get_object()
+        storage = storages["private"]
+        kept = learner.cv_link.removeprefix("private:") if learner.cv_link.startswith("private:") else ""
+        if request.method == "GET":
+            if not kept:
+                raise Http404
+            audit(request, "learner.cv_download", learner)
+            ext = kept.rsplit(".", 1)[-1]
+            return FileResponse(
+                storage.open(kept, "rb"), as_attachment=True, filename=f"CV-{learner.code}.{ext}"
+            )
+        if not has_perm_code(request.user, "crm.edit_status"):
+            raise PermissionDenied("Cần quyền sửa hồ sơ học viên.")
+        upload = request.FILES.get("file")
+        if upload is None and not kept:
+            return Response({"detail": "Chọn tệp CV."}, status=400)
+        if upload is not None:
+            data = upload.read()
+        else:
+            with storage.open(kept, "rb") as f:
+                data = f.read()
+        try:
+            kind = kind_of(data)
+        except CvError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        provinces = values("province", include_hidden=True)
+        try:
+            result = extract(data, provinces, values("gender", include_hidden=True))
+        except CvError as exc:  # too big, a scan: the file is still worth keeping (a scan)
+            if "quá lớn" in str(exc):
+                return Response({"detail": str(exc)}, status=400)
+            result = {"format": kind, "fields": {}, "details": {}, "warning": str(exc)}
+        if upload is not None:
+            name = storage.save(
+                f"cv/{learner.pk}/{secrets.token_hex(8)}.{EXTENSIONS[kind]}", ContentFile(data)
+            )
+            if kept:
+                storage.delete(kept)
+            learner.cv_link = f"private:{name}"
+            order = learner.orders.filter(parent__isnull=True).order_by("-created_at").first()
+            if order is not None:
+                Activity.objects.create(
+                    order=order,
+                    type="note",
+                    title=f"Tải lên CV: {upload.name[:120]}",
+                    actor=request.user.name or request.user.email,
+                    actor_user=request.user,
+                )
+        learner.cv_details = json.dumps(result["details"], ensure_ascii=False) if result["details"] else ""
+        learner.save(update_fields=["cv_link", "cv_details", "updated_at"])
+        audit(
+            request, "learner.cv_read", learner, uploaded=upload is not None, fields=sorted(result["fields"])
+        )
+        return Response(result)
 
     @action(detail=True, methods=["post"])
     def merge(self, request, pk=None):

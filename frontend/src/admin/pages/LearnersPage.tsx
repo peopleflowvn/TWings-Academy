@@ -7,7 +7,7 @@
  * Each registration opens in the lead workspace (/app/sales/crm?orderId=…).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, GitMerge, Loader2, Mail, Phone, Plus, Save, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FileText, GitMerge, Loader2, Mail, Phone, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { api, ApiError, Paginated } from '../../lib/api';
 import { useIsSuperAdmin, useStaffCan } from '../../lib/lms';
 import { navigate, useAppSearch } from '../router';
@@ -22,6 +22,7 @@ import { emailLogFromServer } from '../../lib/cmsCollections';
 import { EMAIL_STATUS_LABELS } from '../../components/cms/emailCategories';
 import { EmailSendLog } from '../../types';
 import { LearnerMatchReview } from '../../components/cms/LearnerMatchReview';
+import { CvDetails, LearnerCvBox } from '../../components/cms/LearnerCvImport';
 
 interface LearnerRow {
   id: string;
@@ -71,6 +72,16 @@ interface LearnerDetail extends Omit<LearnerRow, 'registrations'> {
   contactPersonPhone: string;
   contactRelation: string;
   cvLink: string;
+  hasCv: boolean;
+  cvDetails: CvDetails;
+  birthPlace: string;
+  issuedDate: string | null;
+  maritalStatus: string;
+  desiredPosition: string;
+  desiredLocation: string;
+  expectedSalary: string;
+  workExperience: string;
+  certificates: string;
   note: string;
   createdAt: string;
   registrations: Registration[];
@@ -237,14 +248,17 @@ const LearnerList: React.FC = () => {
 
 // ---------------------------------------------------------------- one learner
 // `list`: the CRM list (danh mục) the field picks from; 'suggest' offers it while typing anything.
-const PERSONAL: { key: keyof LearnerDetail; label: string; type?: 'date' | 'select' | 'suggest'; list?: Exclude<keyof CrmLists, 'stages'>; wide?: boolean }[] = [
+const PERSONAL: { key: keyof LearnerDetail; label: string; type?: 'date' | 'select' | 'suggest' | 'textarea'; list?: Exclude<keyof CrmLists, 'stages'>; wide?: boolean }[] = [
   { key: 'fullName', label: 'Họ và tên *' },
   { key: 'phone', label: 'Số điện thoại' },
   { key: 'email', label: 'Email' },
   { key: 'birthDate', label: 'Ngày sinh', type: 'date' },
   { key: 'gender', label: 'Giới tính', type: 'select', list: 'genders' },
+  { key: 'birthPlace', label: 'Nơi sinh' },
+  { key: 'maritalStatus', label: 'Tình trạng hôn nhân' },
   { key: 'area', label: 'Khu vực (tỉnh/thành)', type: 'select', list: 'provinces' },
   { key: 'citizenId', label: 'Số CCCD' },
+  { key: 'issuedDate', label: 'Ngày cấp CCCD', type: 'date' },
   { key: 'issuedPlace', label: 'Nơi cấp CCCD' },
   { key: 'currentResidence', label: 'Nơi ở hiện tại', wide: true },
   { key: 'permanentAddress', label: 'Địa chỉ thường trú', wide: true }
@@ -258,7 +272,16 @@ const EDUCATION: typeof PERSONAL = [
   { key: 'contactPersonPhone', label: 'SĐT người liên hệ' },
   { key: 'contactRelation', label: 'Quan hệ' }
 ];
-const EDITABLE = [...PERSONAL, ...EDUCATION].map((f) => f.key as string).concat('note');
+// Read from the CV (or typed): what the learner applies for and has done.
+const CAREER: typeof PERSONAL = [
+  { key: 'desiredPosition', label: 'Vị trí ứng tuyển' },
+  { key: 'desiredLocation', label: 'Nơi làm việc mong muốn' },
+  { key: 'expectedSalary', label: 'Thu nhập mong muốn' },
+  { key: 'workExperience', label: 'Kinh nghiệm làm việc', type: 'textarea', wide: true },
+  { key: 'certificates', label: 'Chứng chỉ', type: 'textarea' }
+];
+const DATES = ['birthDate', 'issuedDate'];
+const EDITABLE = [...PERSONAL, ...EDUCATION, ...CAREER].map((f) => f.key as string).concat('note');
 
 const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, courses }) => {
   const canEdit = useStaffCan('crm.edit_status');
@@ -311,7 +334,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
   const dirty = useMemo(() => {
     if (!learner) return {};
     const current = learner as unknown as Record<string, unknown>;
-    return Object.fromEntries(EDITABLE.filter((k) => (form[k] || '') !== ((current[k] as string) || '')).map((k) => [k, form[k] || (k === 'birthDate' ? null : '')]));
+    return Object.fromEntries(EDITABLE.filter((k) => (form[k] || '') !== ((current[k] as string) || '')).map((k) => [k, form[k] || (DATES.includes(k) ? null : '')]));
   }, [form, learner]);
 
   const save = async () => {
@@ -363,6 +386,8 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
         <select disabled={!canEdit} value={form[f.key as string] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} className="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
           {withCurrent(['', ...(f.list ? lists[f.list] : [])], form[f.key as string]).map((o) => <option key={o} value={o}>{o || 'Chưa rõ'}</option>)}
         </select>
+      ) : f.type === 'textarea' ? (
+        <textarea disabled={!canEdit} rows={4} value={form[f.key as string] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} className="w-full p-2.5 border border-slate-200 rounded-xl" />
       ) : f.type === 'suggest' ? (
         <>
           <input disabled={!canEdit} list={`list-${f.key as string}`} value={form[f.key as string] || ''} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} className="w-full p-2.5 border border-slate-200 rounded-xl" />
@@ -409,6 +434,9 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
                 <Plus className="w-3.5 h-3.5" /> Đăng ký thêm khóa
               </button>
             )}
+            <button type="button" onClick={() => setTab('details')} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-bold flex items-center gap-1.5 cursor-pointer" title="Thêm / xem CV, lấy thông tin từ CV vào hồ sơ">
+              <FileText className="w-3.5 h-3.5" /> {learner.hasCv ? 'CV' : 'Thêm CV'}
+            </button>
             {canAssign && (
               <button type="button" onClick={() => setMerging(true)} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-bold flex items-center gap-1.5 cursor-pointer" title="Cùng một người có hai hồ sơ">
                 <GitMerge className="w-3.5 h-3.5" /> Gộp hồ sơ trùng
@@ -487,15 +515,24 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
 
       {tab === 'details' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <LearnerCvBox
+            learnerId={learner.id}
+            hasCv={learner.hasCv}
+            canEdit={canEdit}
+            current={learner as unknown as Record<string, unknown>}
+            details={learner.cvDetails || {}}
+            onSaved={load}
+          />
           <p className="text-slate-500">Thay đổi ở đây được áp dụng cho mọi khóa học viên đã đăng ký (tài khoản học viên, danh sách lớp, Moodle dùng cùng thông tin).</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{PERSONAL.map(field)}</div>
           <h3 className="font-bold text-slate-900 pt-2 border-t border-slate-100">Học vấn & người liên hệ</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{EDUCATION.map(field)}</div>
+          <h3 className="font-bold text-slate-900 pt-2 border-t border-slate-100">Ứng tuyển & kinh nghiệm</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{CAREER.map(field)}</div>
           <label className="block">
             <span className="font-bold text-slate-700 block mb-1">Ghi chú về học viên</span>
             <textarea disabled={!canEdit} rows={3} value={form.note || ''} onChange={(e) => setForm({ ...form, note: e.target.value })} className="w-full p-2.5 border border-slate-200 rounded-xl" />
           </label>
-          {learner.cvLink && <p>CV: có (tải trong hồ sơ đăng ký, tab Liên hệ & lịch hẹn).</p>}
           {canEdit && (
             <div className="flex items-center justify-end gap-3">
               {saved && <span className="text-emerald-700 font-bold">Đã lưu</span>}

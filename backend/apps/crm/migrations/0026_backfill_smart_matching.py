@@ -12,6 +12,10 @@ def backfill(apps, schema_editor):
     from apps.crm.matching import email_key, name_key, scan_all
     from apps.crm.models import Learner, Order
 
+    # Uses today's models: on a new database (tests, CI) a later column does not exist yet, and there is
+    # nothing to backfill anyway.
+    if not Learner.objects.only("pk").exists():
+        return
     for learner in Learner.objects.only("pk", "email", "full_name").iterator():
         Learner.objects.filter(pk=learner.pk).update(
             email_index=email_key(learner.email), name_index=name_key(learner.full_name)[:200]

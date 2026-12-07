@@ -42,6 +42,14 @@ PERSON_FIELDS = [
     "contact_person_phone",
     "contact_relation",
     "cv_link",
+    "birth_place",
+    "issued_date",
+    "marital_status",
+    "desired_position",
+    "desired_location",
+    "expected_salary",
+    "work_experience",
+    "certificates",
 ]
 # What the learner must provide before studying (enrolment file).
 DOSSIER_REQUIRED = ["birth_date", "citizen_id", "permanent_address", "education_level"]
