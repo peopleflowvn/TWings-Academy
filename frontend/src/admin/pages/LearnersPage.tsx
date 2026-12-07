@@ -287,38 +287,68 @@ const LearnerList: React.FC = () => {
 
 // ---------------------------------------------------------------- one learner
 // `list`: the CRM list (danh mục) the field picks from; 'suggest' offers it while typing anything.
-const PERSONAL: { key: keyof LearnerDetail; label: string; type?: 'date' | 'select' | 'suggest' | 'textarea'; list?: Exclude<keyof CrmLists, 'stages'>; wide?: boolean }[] = [
-  { key: 'fullName', label: 'Họ và tên *' },
-  { key: 'phone', label: 'Số điện thoại' },
-  { key: 'email', label: 'Email' },
-  { key: 'birthDate', label: 'Ngày sinh', type: 'date' },
-  { key: 'gender', label: 'Giới tính', type: 'select', list: 'genders' },
-  { key: 'birthPlace', label: 'Nơi sinh' },
-  { key: 'maritalStatus', label: 'Tình trạng hôn nhân' },
-  { key: 'area', label: 'Khu vực (tỉnh/thành)', type: 'select', list: 'provinces' },
-  { key: 'citizenId', label: 'Số CCCD' },
-  { key: 'issuedDate', label: 'Ngày cấp CCCD', type: 'date' },
-  { key: 'issuedPlace', label: 'Nơi cấp CCCD' },
-  { key: 'currentResidence', label: 'Nơi ở hiện tại', wide: true },
-  { key: 'permanentAddress', label: 'Địa chỉ thường trú', wide: true }
+interface FieldDef {
+  key: keyof LearnerDetail;
+  label: string;
+  type?: 'date' | 'select' | 'suggest' | 'textarea';
+  list?: Exclude<keyof CrmLists, 'stages'>;
+  span?: 2 | 3 | 4 | 6;
+  placeholder?: string;
+}
+
+const PERSONAL_CONTACT: FieldDef[] = [
+  { key: 'fullName', label: 'Họ và tên *', span: 2, placeholder: 'Nguyễn Văn A' },
+  { key: 'phone', label: 'Số điện thoại', span: 2, placeholder: '09xx xxx xxx' },
+  { key: 'email', label: 'Email', span: 2, placeholder: 'email@domain.com' }
 ];
-const EDUCATION: typeof PERSONAL = [
-  { key: 'educationLevel', label: 'Trình độ', type: 'select', list: 'educationLevels' },
-  { key: 'university', label: 'Trường', type: 'suggest', list: 'universities' },
-  { key: 'major', label: 'Ngành học' },
-  { key: 'graduationYear', label: 'Năm tốt nghiệp' },
-  { key: 'contactPersonName', label: 'Người liên hệ khi cần' },
-  { key: 'contactPersonPhone', label: 'SĐT người liên hệ' },
-  { key: 'contactRelation', label: 'Quan hệ' }
+const PERSONAL_IDENTITY: FieldDef[] = [
+  { key: 'birthDate', label: 'Ngày sinh', type: 'date', span: 2 },
+  { key: 'gender', label: 'Giới tính', type: 'select', list: 'genders', span: 2 },
+  { key: 'maritalStatus', label: 'Tình trạng hôn nhân', span: 2, placeholder: 'Độc thân / Đã kết hôn' },
+  { key: 'birthPlace', label: 'Nơi sinh', span: 3, placeholder: 'Tỉnh / Thành phố' },
+  { key: 'area', label: 'Khu vực (tỉnh/thành)', type: 'select', list: 'provinces', span: 3 }
 ];
+const PERSONAL_LEGAL: FieldDef[] = [
+  { key: 'citizenId', label: 'Số CCCD', span: 2, placeholder: '12 chữ số' },
+  { key: 'issuedDate', label: 'Ngày cấp CCCD', type: 'date', span: 2 },
+  { key: 'issuedPlace', label: 'Nơi cấp CCCD', span: 2, placeholder: 'Cục CS QLHC về TTXH' },
+  { key: 'currentResidence', label: 'Nơi ở hiện tại', span: 3, placeholder: 'Số nhà, đường, quận/huyện, tỉnh/thành' },
+  { key: 'permanentAddress', label: 'Địa chỉ thường trú', span: 3, placeholder: 'Theo CCCD / hộ khẩu' }
+];
+const PERSONAL: FieldDef[] = [...PERSONAL_CONTACT, ...PERSONAL_IDENTITY, ...PERSONAL_LEGAL];
+
+const EDU_SCHOOL: FieldDef[] = [
+  { key: 'educationLevel', label: 'Trình độ', type: 'select', list: 'educationLevels', span: 2 },
+  { key: 'university', label: 'Trường', type: 'suggest', list: 'universities', span: 4, placeholder: 'Nhập hoặc chọn tên trường…' },
+  { key: 'major', label: 'Ngành học', span: 4, placeholder: 'Tài chính - Ngân hàng, Kế toán…' },
+  { key: 'graduationYear', label: 'Năm tốt nghiệp', span: 2, placeholder: 'VD: 2026' }
+];
+const EDU_EMERGENCY: FieldDef[] = [
+  { key: 'contactPersonName', label: 'Người liên hệ khi cần', span: 2, placeholder: 'Họ và tên' },
+  { key: 'contactPersonPhone', label: 'SĐT người liên hệ', span: 2, placeholder: '09xx xxx xxx' },
+  { key: 'contactRelation', label: 'Quan hệ', span: 2, placeholder: 'Bố / Mẹ / Anh chị…' }
+];
+const EDUCATION: FieldDef[] = [...EDU_SCHOOL, ...EDU_EMERGENCY];
+
 // Read from the CV (or typed): what the learner applies for and has done.
-const CAREER: typeof PERSONAL = [
-  { key: 'desiredPosition', label: 'Vị trí ứng tuyển' },
-  { key: 'desiredLocation', label: 'Nơi làm việc mong muốn' },
-  { key: 'expectedSalary', label: 'Thu nhập mong muốn' },
-  { key: 'workExperience', label: 'Kinh nghiệm làm việc', type: 'textarea', wide: true },
-  { key: 'certificates', label: 'Chứng chỉ', type: 'textarea' }
+const CAREER_GOALS: FieldDef[] = [
+  { key: 'desiredPosition', label: 'Vị trí ứng tuyển', span: 2, placeholder: 'QHKH, Giao dịch viên…' },
+  { key: 'desiredLocation', label: 'Nơi làm việc mong muốn', span: 2, placeholder: 'Hà Nội, TP. HCM…' },
+  { key: 'expectedSalary', label: 'Thu nhập mong muốn', span: 2, placeholder: 'VD: 12 - 15 triệu' }
 ];
+const CAREER_DETAILS: FieldDef[] = [
+  { key: 'workExperience', label: 'Kinh nghiệm làm việc', type: 'textarea', span: 6, placeholder: 'Tóm tắt quá trình làm việc, thực tập…' },
+  { key: 'certificates', label: 'Chứng chỉ', type: 'textarea', span: 6, placeholder: 'IELTS, TOEIC, Tin học văn phòng, Chứng chỉ hành nghề…' }
+];
+const CAREER: FieldDef[] = [...CAREER_GOALS, ...CAREER_DETAILS];
+
+const SPAN_CLASS: Record<NonNullable<FieldDef['span']>, string> = {
+  2: 'sm:col-span-2',
+  3: 'sm:col-span-3',
+  4: 'sm:col-span-4',
+  6: 'sm:col-span-6'
+};
+
 const DATES = ['birthDate', 'issuedDate'];
 const EDITABLE = [...PERSONAL, ...EDUCATION, ...CAREER].map((f) => f.key as string).concat('note');
 
@@ -361,6 +391,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
   const [form, setForm] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<'courses' | 'details' | 'history' | 'meetings'>('courses');
   const [courseFilter, setCourseFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
+  const [onlyEmpty, setOnlyEmpty] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'email' | 'activity'>('all');
   const [historySearch, setHistorySearch] = useState('');
   const [openedEmail, setOpenedEmail] = useState<EmailSendLog | null>(null);
@@ -572,27 +603,32 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
     }
   };
 
-  const renderField = (f: (typeof PERSONAL)[number]) => {
+  const renderField = (f: FieldDef) => {
     const key = f.key as string;
     const isModified = dirtyKeys.includes(key);
+    const val = form[key] || '';
+    if (onlyEmpty && val.trim() && !isModified) return null;
+
     const inputClass = `w-full px-3 py-2 text-sm border rounded-xl transition-colors focus:outline-none focus:border-[#0073C1] focus:ring-2 focus:ring-[#0073C1]/15 disabled:bg-slate-50 disabled:text-slate-500 ${
-      isModified ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-white'
+      isModified ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-white hover:border-slate-300'
     }`;
 
     return (
-      <label key={key} className={`block ${f.wide ? 'sm:col-span-2' : ''}`}>
+      <label key={key} className={`block ${SPAN_CLASS[f.span || 2]}`}>
         <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
           <span>{f.label}</span>
-          {isModified && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Đã thay đổi" />}
+          {isModified && (
+            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Đã sửa</span>
+          )}
         </span>
         {f.type === 'select' ? (
           <select
             disabled={!canEdit}
-            value={form[key] || ''}
+            value={val}
             onChange={(e) => setForm({ ...form, [key]: e.target.value })}
             className={inputClass}
           >
-            {withCurrent(['', ...(f.list ? lists[f.list] : [])], form[key]).map((o) => (
+            {withCurrent(['', ...(f.list ? lists[f.list] : [])], val).map((o) => (
               <option key={o} value={o}>
                 {o || 'Chưa rõ'}
               </option>
@@ -602,7 +638,8 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
           <textarea
             disabled={!canEdit}
             rows={4}
-            value={form[key] || ''}
+            placeholder={f.placeholder}
+            value={val}
             onChange={(e) => setForm({ ...form, [key]: e.target.value })}
             className={inputClass}
           />
@@ -611,7 +648,8 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
             <input
               disabled={!canEdit}
               list={`list-${key}`}
-              value={form[key] || ''}
+              placeholder={f.placeholder}
+              value={val}
               onChange={(e) => setForm({ ...form, [key]: e.target.value })}
               className={inputClass}
             />
@@ -625,7 +663,8 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
           <input
             disabled={!canEdit}
             type={f.type === 'date' ? 'date' : 'text'}
-            value={(f.type === 'date' ? viDateToIso(form[key]) : form[key]) || ''}
+            placeholder={f.placeholder}
+            value={(f.type === 'date' ? viDateToIso(val) : val) || ''}
             onChange={(e) => setForm({ ...form, [key]: e.target.value })}
             className={inputClass}
           />
@@ -1195,89 +1234,201 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
           {/* ---------------- TAB 2: DETAILS & CV ---------------- */}
           {tab === 'details' && (
             <div className="space-y-4">
-              <LearnerCvBox
-                learnerId={learner.id}
-                hasCv={learner.hasCv}
-                canEdit={canEdit}
-                current={learner as unknown as Record<string, unknown>}
-                details={learner.cvDetails || {}}
-                onSaved={load}
-              />
+              {/* Quick Section Navigation & Missing-Field Filter */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'sec-cv', label: 'CV', badge: learner.hasCv ? 'Đã có' : 'Trống' },
+                    { id: 'sec-personal', label: 'Cá nhân', badge: `${personalFilled}/${PERSONAL.length}` },
+                    { id: 'sec-education', label: 'Học vấn', badge: `${educationFilled}/${EDUCATION.length}` },
+                    { id: 'sec-career', label: 'Nghề nghiệp', badge: `${careerFilled}/${CAREER.length}` },
+                    { id: 'sec-note', label: 'Ghi chú' }
+                  ].map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-[#0073C1] border border-slate-200/80 font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{s.label}</span>
+                      {s.badge && <span className="text-[10px] font-bold text-slate-400">{s.badge}</span>}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="px-4 py-3 rounded-2xl bg-blue-50/70 border border-blue-200/80 text-xs text-slate-700 flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-[#0073C1] shrink-0 mt-0.5" />
-                <span>
-                  Thông tin cá nhân cập nhật tại đây sẽ được <strong>đồng bộ tự động</strong> tới mọi đăng ký khóa học của học viên (hồ sơ CRM, danh sách lớp và tài khoản Moodle).
-                </span>
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyEmpty}
+                    onChange={(e) => setOnlyEmpty(e.target.checked)}
+                    className="rounded border-slate-300 text-[#0073C1] focus:ring-[#0073C1]"
+                  />
+                  <span>Chỉ hiện mục còn trống</span>
+                </label>
               </div>
 
-              {/* Section 1: Personal */}
-              <section className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#0073C1] flex items-center justify-center">
+              {/* CV Upload & Parsed Preview */}
+              <div id="sec-cv" className="scroll-mt-20">
+                <LearnerCvBox
+                  learnerId={learner.id}
+                  hasCv={learner.hasCv}
+                  canEdit={canEdit}
+                  current={learner as unknown as Record<string, unknown>}
+                  details={learner.cvDetails || {}}
+                  onSaved={load}
+                />
+              </div>
+
+              {/* Section 1: Personal & Identity */}
+              <section id="sec-personal" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#0073C1] flex items-center justify-center">
                       <User className="w-4 h-4" />
                     </div>
-                    <h3 className="font-bold text-sm text-slate-900">Thông tin cá nhân & Liên hệ</h3>
+                    <div>
+                      <h3 className="font-bold text-sm text-slate-900">Thông tin cá nhân & Định danh</h3>
+                      <p className="text-[11px] text-slate-500">Đồng bộ tự động tới mọi đăng ký CRM, danh sách lớp và Moodle</p>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-slate-400">
-                    {personalFilled}/{PERSONAL.length} trường
+                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">
+                    {personalFilled}/{PERSONAL.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">{PERSONAL.map(renderField)}</div>
+
+                <div className="p-5 space-y-5">
+                  {/* Sub-group A: Primary Contact */}
+                  {PERSONAL_CONTACT.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="space-y-2.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Liên hệ chính</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{PERSONAL_CONTACT.map(renderField)}</div>
+                    </div>
+                  )}
+
+                  {/* Sub-group B: Identity */}
+                  {PERSONAL_IDENTITY.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="space-y-2.5 pt-4 border-t border-slate-100 first:border-0 first:pt-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Thông tin cơ bản</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{PERSONAL_IDENTITY.map(renderField)}</div>
+                    </div>
+                  )}
+
+                  {/* Sub-group C: Citizen ID & Address */}
+                  {PERSONAL_LEGAL.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="space-y-2.5 pt-4 border-t border-slate-100 first:border-0 first:pt-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">CCCD & Địa chỉ</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{PERSONAL_LEGAL.map(renderField)}</div>
+                    </div>
+                  )}
+
+                  {onlyEmpty && personalFilled === PERSONAL.length && !PERSONAL.some((f) => dirtyKeys.includes(f.key as string)) && (
+                    <p className="text-xs text-emerald-700 font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Đã điền đủ toàn bộ thông tin cá nhân.
+                    </p>
+                  )}
+                </div>
               </section>
 
-              {/* Section 2: Education */}
-              <section className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              {/* Section 2: Education & Emergency Contact */}
+              <section id="sec-education" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
                       <GraduationCap className="w-4 h-4" />
                     </div>
-                    <h3 className="font-bold text-sm text-slate-900">Học vấn & Người liên hệ</h3>
+                    <div>
+                      <h3 className="font-bold text-sm text-slate-900">Học vấn & Người liên hệ</h3>
+                      <p className="text-[11px] text-slate-500">Trình độ đào tạo và đầu mối liên hệ khi cần</p>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-slate-400">
-                    {educationFilled}/{EDUCATION.length} trường
+                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">
+                    {educationFilled}/{EDUCATION.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">{EDUCATION.map(renderField)}</div>
+
+                <div className="p-5 space-y-5">
+                  {EDU_SCHOOL.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="space-y-2.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Quá trình học vấn</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{EDU_SCHOOL.map(renderField)}</div>
+                    </div>
+                  )}
+
+                  {EDU_EMERGENCY.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="space-y-2.5 pt-4 border-t border-slate-100 first:border-0 first:pt-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Người liên hệ khẩn cấp</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{EDU_EMERGENCY.map(renderField)}</div>
+                    </div>
+                  )}
+
+                  {onlyEmpty && educationFilled === EDUCATION.length && !EDUCATION.some((f) => dirtyKeys.includes(f.key as string)) && (
+                    <p className="text-xs text-emerald-700 font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Đã điền đủ thông tin học vấn & người liên hệ.
+                    </p>
+                  )}
+                </div>
               </section>
 
-              {/* Section 3: Career */}
-              <section className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              {/* Section 3: Career & Experience */}
+              <section id="sec-career" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                       <Briefcase className="w-4 h-4" />
                     </div>
-                    <h3 className="font-bold text-sm text-slate-900">Ứng tuyển & Kinh nghiệm</h3>
+                    <div>
+                      <h3 className="font-bold text-sm text-slate-900">Định hướng nghề nghiệp & Kinh nghiệm</h3>
+                      <p className="text-[11px] text-slate-500">Phục vụ tư vấn lộ trình và giới thiệu việc làm ngân hàng</p>
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-slate-400">
-                    {careerFilled}/{CAREER.length} trường
+                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600">
+                    {careerFilled}/{CAREER.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">{CAREER.map(renderField)}</div>
+
+                <div className="p-5 space-y-5">
+                  {CAREER_GOALS.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5">{CAREER_GOALS.map(renderField)}</div>
+                  )}
+
+                  {CAREER_DETAILS.some((f) => !onlyEmpty || !(form[f.key as string] || '').trim() || dirtyKeys.includes(f.key as string)) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-6 gap-3.5 pt-4 border-t border-slate-100 first:border-0 first:pt-0">
+                      {CAREER_DETAILS.map(renderField)}
+                    </div>
+                  )}
+
+                  {onlyEmpty && careerFilled === CAREER.length && !CAREER.some((f) => dirtyKeys.includes(f.key as string)) && (
+                    <p className="text-xs text-emerald-700 font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Đã điền đủ thông tin định hướng & kinh nghiệm.
+                    </p>
+                  )}
+                </div>
               </section>
 
               {/* Section 4: Internal Note */}
-              <section className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3 shadow-2xs">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <section id="sec-note" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 bg-amber-50/60 border-b border-amber-100 flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-100/80 text-amber-700 flex items-center justify-center">
                     <StickyNote className="w-4 h-4" />
                   </div>
-                  <h3 className="font-bold text-sm text-slate-900">Ghi chú về học viên</h3>
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-900">Ghi chú nội bộ về học viên</h3>
+                    <p className="text-[11px] text-slate-500">Chỉ hiển thị cho nhân sự nội bộ TWings</p>
+                  </div>
                 </div>
-                <textarea
-                  ref={noteRef}
-                  disabled={!canEdit}
-                  rows={3}
-                  placeholder="Ghi chú nội bộ về nhu cầu, hoàn cảnh, lưu ý khi chăm sóc học viên…"
-                  value={form.note || ''}
-                  onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  className={`w-full px-3 py-2.5 text-sm border rounded-xl transition-colors focus:outline-none focus:border-[#0073C1] focus:ring-2 focus:ring-[#0073C1]/15 disabled:bg-slate-50 ${
-                    dirtyKeys.includes('note') ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-white'
-                  }`}
-                />
+                <div className="p-5">
+                  <textarea
+                    ref={noteRef}
+                    disabled={!canEdit}
+                    rows={3}
+                    placeholder="Ghi chú nội bộ về nhu cầu, hoàn cảnh, lưu ý khi chăm sóc học viên…"
+                    value={form.note || ''}
+                    onChange={(e) => setForm({ ...form, note: e.target.value })}
+                    className={`w-full px-3 py-2.5 text-sm border rounded-xl transition-colors focus:outline-none focus:border-[#0073C1] focus:ring-2 focus:ring-[#0073C1]/15 disabled:bg-slate-50 ${
+                      dirtyKeys.includes('note') ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-white'
+                    }`}
+                  />
+                </div>
               </section>
 
               {/* Sticky Unsaved Changes Bar */}
