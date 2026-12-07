@@ -83,9 +83,6 @@ def test_fast_track_checks_the_tuition(order, staff_client):
     assert _fast(admin, order, stage="paid", amount=8_000_000, note="").status_code == 400
     short = _fast(admin, order, stage="paid", amount=7_000_000)
     assert short.status_code == 400 and "8.000.000" in short.json()["detail"]
-    # Not paid in installments: a part payment does not open the course.
-    part = _fast(admin, order, stage="part_paid", amount=3_000_000)
-    assert part.status_code == 400 and "8.000.000" in part.json()["detail"]
     assert not Payment.objects.exists()
 
     order.crm_status, order.status = stages.MISTAKEN, "cancelled"  # closed: reopened by the fast track
@@ -110,6 +107,54 @@ def test_fast_track_an_installment_order_to_part_paid(course, staff_client):
     assert _fast(admin, order, stage="part_paid", amount=first).status_code == 201
     order.refresh_from_db()
     assert order.crm_status == stages.PART_PAID and order.learning_access
+
+
+def test_fast_track_a_one_payment_order_to_part_paid_splits_the_rest(order, staff_client):
+    admin = staff_client(Role.SUPER_ADMIN)
+    res = _fast(admin, order, stage="part_paid", amount=2_000_000)
+    assert res.status_code == 201, res.content
+    order.refresh_from_db()
+    assert order.crm_status == stages.PART_PAID and order.learning_access and order.status == "pending"
+    assert order.installment_count == 2
+    assert [(i.amount, bool(i.paid_at)) for i in order.installments.all()] == [
+        (2_000_000, True),
+        (6_000_000, False),
+    ]
+    # The whole fee toward "Đã đóng 1 phần" is still refused: that is "Đã đóng phí".
+    other = Order.objects.create(customer_name="B", course=order.course, amount=8_000_000)
+    assert _fast(admin, other, stage="part_paid", amount=8_000_000).status_code == 400
+
+
+def test_consultant_records_a_part_payment_toward_part_paid(order, staff_client):
+    sales = staff_client(Role.SALES_CRM)
+    plain = sales.post(_url(order), {"amount": 1_000_000, "method": "cash"}, format="json")
+    assert plain.status_code == 201  # a deposit alone changes nothing
+    order.refresh_from_db()
+    assert order.installment_count <= 1 and not order.learning_access
+    body = {"amount": 1_000_000, "method": "transfer", "part_paid": True}
+    assert sales.post(_url(order), body, format="json").status_code == 201
+    order.refresh_from_db()
+    assert order.crm_status == stages.PART_PAID and order.learning_access
+    assert [i.amount for i in order.installments.all()] == [2_000_000, 6_000_000]
+
+
+def test_replanning_to_a_covered_first_installment_moves_the_stage(order, staff_client):
+    """Paid 2tr on a one-payment order, then split with kỳ 1 = 2tr: the stage follows the money."""
+    from datetime import date, timedelta
+
+    sales = staff_client(Role.SALES_CRM)
+    sales.post(_url(order), {"amount": 2_000_000, "method": "cash"}, format="json")
+    order.crm_status = stages.TO_PAY
+    order.save(update_fields=["crm_status"])
+    d = date.today()
+    rows = [
+        {"amount": 2_000_000, "dueDate": d.isoformat()},
+        {"amount": 6_000_000, "dueDate": (d + timedelta(days=30)).isoformat()},
+    ]
+    res = sales.put(f"/api/v1/staff/orders/{order.pk}/installments/", {"installments": rows}, format="json")
+    assert res.status_code == 200, res.content
+    order.refresh_from_db()
+    assert order.learning_access and order.crm_status == stages.PART_PAID
 
 
 def test_a_registration_without_a_price_gets_its_tuition_with_the_payment(course, staff_client):

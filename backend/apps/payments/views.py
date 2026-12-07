@@ -145,6 +145,8 @@ class ManualPaymentSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=250, required=False, allow_blank=True, default="")
     # Only for a registration without a price: the tuition to collect, entered with the first payment.
     tuition = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
+    # Recorded toward "Đã đóng 1 phần": a one-payment registration is split so it may study.
+    part_paid = serializers.BooleanField(required=False, default=False)
 
 
 class ConfirmManualPaymentView(APIView):
@@ -161,7 +163,9 @@ class ConfirmManualPaymentView(APIView):
         data = ser.validated_data
         note = " – ".join(x for x in (PAYMENT_METHODS[data["method"]], data["note"].strip()) if x)
         try:
-            payment = confirm_manual_payment(request, order, data["amount"], note, data["tuition"])
+            payment = confirm_manual_payment(
+                request, order, data["amount"], note, data["tuition"], part_paid=data["part_paid"]
+            )
         except ManualPaymentError as exc:
             return Response({"detail": str(exc)}, status=400)
         order.refresh_from_db()

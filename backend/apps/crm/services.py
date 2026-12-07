@@ -147,6 +147,44 @@ class ScheduleError(ValueError):
     pass
 
 
+def split_rest_after(order: Order, paying: int) -> bool:
+    """
+    A one-payment registration paid in part ("Đã đóng 1 phần"): what is received so far plus `paying` becomes
+    the first installment and the rest a second one, due one installment interval later (staff re-plan it
+    in Học phí → Lịch trả góp). Returns whether it split; the caller then credits `paying`.
+    """
+    receivable = order.total_receivable or order.amount
+    first = order.total_paid_amount + paying
+    if order.installment_count > 1 or not paying or not 0 < first < receivable:
+        return False
+    item = order.course or order.program
+    interval = getattr(item, "installment_interval_days", 0) or 30
+    order.installments.all().delete()
+    Installment.objects.bulk_create(
+        [
+            Installment(order=order, sequence=1, amount=first, due_date=timezone.localdate()),
+            Installment(
+                order=order,
+                sequence=2,
+                amount=receivable - first,
+                due_date=timezone.localdate() + timedelta(days=interval),
+            ),
+        ]
+    )
+    order.installment_count = 2
+    order.save(update_fields=["installment_count", "updated_at"])
+    vnd = lambda n: f"{n:,}đ".replace(",", ".")  # noqa: E731
+    Activity.objects.create(
+        order=order,
+        type="payment",
+        title="Đóng 1 phần: chia học phí thành 2 kỳ",
+        content=f"Kỳ 1: {vnd(first)} (đã đóng); kỳ 2: {vnd(receivable - first)} hạn "
+        f"{timezone.localdate() + timedelta(days=interval):%d/%m/%Y}.",
+        actor="Hệ thống",
+    )
+    return True
+
+
 @transaction.atomic
 def set_installment_schedule(request, order: Order, rows: list[dict]) -> Order:
     """
@@ -196,8 +234,14 @@ def set_installment_schedule(request, order: Order, rows: list[dict]) -> Order:
                 )
             )
         Installment.objects.bulk_create(items)
+    had_access = order.learning_access
     order.installment_count = len(rows)
     order.save()  # learning access follows the first installment
+    if order.learning_access and not had_access:
+        # The money already received now covers the first installment: the stage follows, as on a payment.
+        order.crm_status = stages.paid_stage(order)
+        order.save(update_fields=["crm_status", "updated_at"])
+        count_coupon_use(order)
     plan = "; ".join(f"kỳ {n}: {r['amount']:,}đ hạn {r['due_date']:%d/%m/%Y}" for n, r in enumerate(rows, 1))
     Activity.objects.create(
         order=order,

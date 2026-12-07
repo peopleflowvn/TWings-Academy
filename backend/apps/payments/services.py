@@ -185,11 +185,12 @@ def set_missing_tuition(request, order: Order, tuition: int | None) -> None:
 
 @transaction.atomic
 def confirm_manual_payment(
-    request, order: Order, amount: int, note: str, tuition: int | None = None
+    request, order: Order, amount: int, note: str, tuition: int | None = None, part_paid: bool = False
 ) -> Payment:
     """
     Money received outside the bank webhook (cash, a transfer with a wrong memo...), recorded by the
-    consultant or finance: any amount up to the balance, so a part payment is fine.
+    consultant or finance: any amount up to the balance, so a part payment is fine. `part_paid` (recorded
+    toward "Đã đóng 1 phần"): a one-payment registration is split so this payment opens the learning.
     """
     from apps.core.models import audit
 
@@ -205,6 +206,10 @@ def confirm_manual_payment(
         raise ManualPaymentError("Đơn đã đóng đủ học phí.")
     if amount > left:
         raise ManualPaymentError(f"Số tiền vượt quá số còn phải đóng ({left:,}đ).".replace(",", "."))
+    if part_paid and order.status == "pending":
+        from apps.crm.services import split_rest_after
+
+        split_rest_after(order, amount)
     payment = _credit(order, amount, source="manual", user=request.user, note=note)
     audit(request, "payment.confirm_manual", order, amount=amount, note=note)
     return payment
@@ -253,6 +258,10 @@ def fast_track(
         raise ManualPaymentError(f"“Đã đóng phí” là đóng đủ: số tiền phải đúng {vnd(left)}.")
     if stage == stages.PART_PAID and amount >= left:
         raise ManualPaymentError("Số tiền bằng số còn phải đóng: chọn “Đã đóng phí”.")
+    if stage != stages.PAID and amount < left and order.installment_count <= 1:
+        from apps.crm.services import split_rest_after
+
+        split_rest_after(order, amount)  # paid in part: the rest becomes a second installment
     opening = _opening_amount(order)
     if amount < opening:
         raise ManualPaymentError(

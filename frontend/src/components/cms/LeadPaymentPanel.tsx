@@ -98,6 +98,10 @@ export const LeadPaymentPanel: React.FC<Props> = ({ orderId, onConfirmReceived, 
   // What must still be paid to study: the first installment, or (no installments) the whole balance.
   const opening = billing.learningAccess ? 0 : first ? Math.max(first.amount - billing.totalPaid, 0) : balance;
   const short = `${formatVND(opening)}${first ? ' (đợt 1)' : ' (đơn không trả góp: phải đóng đủ)'}`;
+  // "Đã đóng 1 phần" on a one-payment registration: the server splits the fee, so this amount (plus what is
+  // already paid) becomes kỳ 1 and opens the learning, the rest kỳ 2 (re-planned in Học phí → Lịch trả góp).
+  const splits =
+    (targetStage === PART_PAID || targetStage === ONBOARD) && !first && open && billing.status !== 'paid' && amount > 0 && amount < balance;
   // How far this amount gets toward the clicked stage.
   const stageGap =
     !targetStage || !amount || amount > balance
@@ -106,7 +110,7 @@ export const LeadPaymentPanel: React.FC<Props> = ({ orderId, onConfirmReceived, 
         ? `"${targetName}" là đóng đủ: số tiền phải đúng ${formatVND(balance)}.`
         : targetStage === PART_PAID && amount >= balance
           ? 'Số tiền bằng số còn phải đóng: giai đoạn sẽ là "Đã đóng phí".'
-          : amount < opening
+          : amount < opening && !splits
             ? `Chưa đủ để vào học: tối thiểu ${short}.`
             : '';
   const amountError = noPrice && !tuition
@@ -153,7 +157,7 @@ export const LeadPaymentPanel: React.FC<Props> = ({ orderId, onConfirmReceived, 
     setRecording(true);
     setRecordError('');
     try {
-      await onConfirmReceived({ amount, method, note: note.trim(), tuition: noPrice ? tuition : null });
+      await onConfirmReceived({ amount, method, note: note.trim(), tuition: noPrice ? tuition : null, partPaid: splits });
       setNote('');
     } catch (e) {
       setRecordError(e instanceof Error ? e.message : 'Không ghi nhận được khoản thu.');
@@ -323,6 +327,12 @@ export const LeadPaymentPanel: React.FC<Props> = ({ orderId, onConfirmReceived, 
               </button>
             ))}
           </div>
+          {splits && !amountError && (
+            <p className="bg-white border border-amber-200 rounded-xl p-2.5 text-amber-900">
+              Đơn đóng một lần: học phí sẽ chia 2 kỳ – <b>kỳ 1 {formatVND(billing.totalPaid + amount)}</b> (đã đóng) và{' '}
+              <b>kỳ 2 {formatVND(balance - amount)}</b>, hạn sau 1 kỳ trả góp. Sửa số kỳ / hạn ở mục Lịch trả góp (tab Học phí).
+            </p>
+          )}
           {(recordError || (amountText && amountError)) && <p className="text-red-600 font-bold">{recordError || amountError}</p>}
           {!fast && !amountError && stageGap && (
             <p className="text-amber-800 font-bold">Lưu ý: {stageGap} Vẫn ghi nhận được, nhưng giai đoạn chưa chuyển sang "{targetName}".</p>

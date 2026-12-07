@@ -326,6 +326,19 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
     });
   };
 
+  // A re-plan whose first installment is already covered opens the learning: the stage moved on the server.
+  const afterScheduleChanged = async () => {
+    const fresh = await loadOrder(order.id).catch(() => null);
+    if (!fresh) return;
+    onChanged?.();
+    setSaved(fresh);
+    setOrder((cur) => {
+      const merged = { ...cur } as Record<string, unknown>;
+      SERVER_FIELDS.forEach((k) => (merged[k] = fresh[k]));
+      return merged as unknown as Order;
+    });
+  };
+
   const handleConfirmReceived = async (payment: ManualPayment) => {
     const fresh = await onConfirmPayment(payment);
     if (!fresh) return;
@@ -1263,7 +1276,10 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
                   onDismissTarget={() => setPayTarget(null)}
                   onFastTracked={afterFastTrack}
                 />
-                <OrderBillingPanel key={`bill-${order.totalPaidAmount}`} orderId={order.id} onScheduleChanged={() => setScheduleVersion((v) => v + 1)} />
+                <OrderBillingPanel key={`bill-${order.totalPaidAmount}`} orderId={order.id} onScheduleChanged={() => {
+                  setScheduleVersion((v) => v + 1);
+                  void afterScheduleChanged();
+                }} />
               </div>
             )}
 

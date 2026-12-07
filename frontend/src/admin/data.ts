@@ -42,6 +42,8 @@ export interface ManualPayment {
   tuition?: number | null;
   method: ManualPaymentMethod;
   note: string;
+  /** Recorded toward "Đã đóng 1 phần": a one-payment registration is split (this payment = kỳ 1, the rest = kỳ 2). */
+  partPaid?: boolean;
 }
 
 /**
