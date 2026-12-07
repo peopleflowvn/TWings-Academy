@@ -56,7 +56,7 @@ const time = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
 const CHANNEL: Record<string, string> = { call: 'Gọi điện', zalo: 'Zalo', online: 'Online', office: 'Tại văn phòng', meeting: 'Gặp mặt' };
 
-const openLead = (id: string) => navigate(`/sales/crm?view=kanban&campaignId=all&orderId=${encodeURIComponent(id)}`);
+const openLead = (id: string) => navigate(`/sales/crm?orderId=${encodeURIComponent(id)}`);
 
 const LeadActions: React.FC<{ lead: Lead; onContacted?: () => void }> = ({ lead, onContacted }) => {
   const phone = phoneDigits(lead.customerPhone);

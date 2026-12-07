@@ -5,6 +5,8 @@
  *                                         lead, or of the leads not in a class yet
  *   ?action=new_campaign[&courseId=]      the new-class form (from a course page)
  *   &orderId=<id>                         one registration in the lead workspace
+ *   ?orderId=<id> (no campaignId)         that registration, in the pipeline of its own class (or of the
+ *                                         leads not in a class): how other screens open a lead
  * Leads are filtered and counted on the server; learners (one per person) are in /app/sales/learners.
  */
 import React, { useEffect, useState } from 'react';
@@ -19,9 +21,15 @@ type View = 'campaigns' | 'kanban';
 function readUrl() {
   const params = new URLSearchParams(window.location.search);
   const campaignId = params.get('campaignId');
-  const view: View = params.get('view') === 'kanban' || (campaignId && params.get('view') !== 'campaigns') ? 'kanban' : 'campaigns';
+  const orderId = params.get('orderId') || '';
+  // A lead opened from elsewhere: its own pipeline, known once the lead is loaded.
+  const ownPipeline = Boolean(orderId) && !campaignId;
+  const view: View =
+    params.get('view') === 'kanban' || ownPipeline || (campaignId && params.get('view') !== 'campaigns') ? 'kanban' : 'campaigns';
   return {
     view,
+    orderId,
+    ownPipeline,
     scope: (campaignId || 'all') as PipelineScope,
     creating: params.get('action') === 'new_campaign',
     courseId: params.get('courseId') || '' // "new class for this course" from the course page
@@ -53,9 +61,14 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
 
   // A lead opens with its full record from the server (the pipeline holds a summary of each lead).
   const [payForStage, setPayForStage] = useState<CRMStatus | null>(null);
-  const openLead = (lead: Pick<Order, 'id'>, stage?: CRMStatus) => {
+  const openLead = (lead: Pick<Order, 'id'>, stage?: CRMStatus, ownPipeline = false) => {
     loadOrder(lead.id)
       .then((o) => {
+        if (ownPipeline) {
+          // The class the registration belongs to (none yet: the leads not in a class).
+          setScope(o.cohortId || 'none');
+          setView('kanban');
+        }
         setPayForStage(stage ?? null);
         setSelectedLead(o);
       })
@@ -84,6 +97,7 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
       const url = readUrl();
       setView(url.view);
       setScope(url.scope);
+      if (url.ownPipeline) openLead({ id: url.orderId }, undefined, true);
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('twings:navigate', sync);
@@ -93,10 +107,9 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
     };
   }, []);
 
-  // Deep link ?orderId=: open that registration, as stored on the server.
+  // Deep link ?orderId=: open that registration, as stored on the server (without a class: in its own).
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('orderId');
-    if (id) openLead({ id });
+    if (initial.orderId) openLead({ id: initial.orderId }, undefined, initial.ownPipeline);
   }, []);
 
   const openPipeline = (next: PipelineScope) => {

@@ -172,7 +172,7 @@ export const ConsultingPage: React.FC = () => {
                       onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} />
                   </td>
                   <td>
-                    <a href={`/app/sales/crm?view=kanban&campaignId=all&orderId=${encodeURIComponent(o.id)}`} className="text-[#0073C1] font-semibold hover:underline">{o.customerName}</a>
+                    <a href={`/app/sales/crm?orderId=${encodeURIComponent(o.id)}`} className="text-[#0073C1] font-semibold hover:underline">{o.customerName}</a>
                     <div className="text-xs text-slate-500">{o.customerPhone}</div>
                   </td>
                   <td className="text-xs">{o.courseTitle || '–'}</td>
@@ -200,7 +200,7 @@ export const ConsultingPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-sm">
             <div>
               <strong>{new Date(a.startsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</strong> ·{' '}
-              <a href={`/app/sales/crm?view=kanban&campaignId=all&orderId=${encodeURIComponent(a.orderId)}`} className="text-[#0073C1] font-semibold hover:underline" title="Mở hồ sơ lead">
+              <a href={`/app/sales/crm?orderId=${encodeURIComponent(a.orderId)}`} className="text-[#0073C1] font-semibold hover:underline" title="Mở hồ sơ lead">
                 {a.customerName}
               </a>{' '}
               ({a.customerPhone}) · {CHANNEL_LABEL[a.channel]}

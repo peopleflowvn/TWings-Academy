@@ -122,7 +122,7 @@ const EMAIL_STATUS_TONE: Record<string, string> = {
   failed: 'bg-red-50 text-red-700 border-red-200'
 };
 
-const openRegistration = (orderId: string) => navigate(`/sales/crm?view=kanban&campaignId=all&orderId=${encodeURIComponent(orderId)}`);
+const openRegistration = (orderId: string) => navigate(`/sales/crm?orderId=${encodeURIComponent(orderId)}`);
 const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Thao tác thất bại.');
 
 export const LearnersPage: React.FC<{ courses: Course[] }> = ({ courses }) => {
