@@ -181,3 +181,24 @@ def test_a_registration_without_a_price_gets_its_tuition_with_the_payment(course
     assert res.status_code == 201, res.content
     other.refresh_from_db()
     assert other.crm_status == stages.PAID and other.total_receivable == 5_000_000
+
+
+def test_migration_moves_registrations_left_behind_by_a_replan(order):
+    """Re-planned before the fix: may study, but the stage stayed at "Cần đóng học phí"."""
+    import importlib
+
+    from django.apps import apps
+
+    from apps.crm.models import Activity
+
+    migration = importlib.import_module("apps.crm.migrations.0027_stage_after_replanned_installments")
+    Order.objects.filter(pk=order.pk).update(
+        learning_access=True, total_paid_amount=2_000_000, crm_status=stages.TO_PAY
+    )
+    untouched = Order.objects.create(customer_name="B", course=order.course, amount=8_000_000)
+    Order.objects.filter(pk=untouched.pk).update(learning_access=True, crm_status=stages.TO_PAY)
+    Activity.objects.create(order=order, type="payment", title="Sửa lịch trả góp")
+    migration.forwards(apps, None)
+    order.refresh_from_db()
+    untouched.refresh_from_db()
+    assert order.crm_status == stages.PART_PAID and untouched.crm_status == stages.TO_PAY
