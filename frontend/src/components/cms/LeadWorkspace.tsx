@@ -275,17 +275,30 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
     }
   };
 
+  /**
+   * The order as now stored on the server, after an action (stage, payment, schedule…): every field the user
+   * has not edited in the form takes the server's value (the stage, call-back day, lost reason, payment
+   * state, what the server changed on its own), the user's unsaved edits stay.
+   */
+  const applyFresh = (fresh: Order, before: Order = saved) => {
+    setSaved(fresh);
+    setOrder((cur) => {
+      const merged = { ...cur } as Record<string, unknown>;
+      const prev = before as unknown as Record<string, unknown>;
+      const next = fresh as unknown as Record<string, unknown>;
+      for (const key of Object.keys(next)) {
+        const edited = JSON.stringify(merged[key]) !== JSON.stringify(prev[key]);
+        if (!edited || SERVER_FIELDS.includes(key as keyof Order)) merged[key] = next[key];
+      }
+      return merged as unknown as Order;
+    });
+  };
+
   // One action (note, task, stage): only that change is sent, unsaved form edits stay in the form.
   const commit = async (change: (o: Order) => Order) => {
     setBusy(true);
     try {
-      const fresh = await onSave(saved, change(saved));
-      setSaved(fresh);
-      setOrder((cur) => {
-        const merged = { ...cur } as Record<string, unknown>;
-        SERVER_FIELDS.forEach((k) => (merged[k] = fresh[k]));
-        return merged as unknown as Order;
-      });
+      applyFresh(await onSave(saved, change(saved)));
     } finally {
       setBusy(false);
     }
@@ -312,47 +325,48 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
     commit((o) => ({ ...o, crmStatus: nextStage, ...extra }));
   };
 
-  // Finance confirmed the money (the payments tab asks first); the server records the payment.
+  /**
+   * After money was recorded for a clicked stage: the stage the server moved to is shown at once, and
+   * "Onboard" (asked for, now allowed) is recorded straight away instead of asking for a second click.
+   */
+  const afterPayment = async (fresh: Order) => {
+    const target = payTarget;
+    applyFresh(fresh);
+    onChanged?.();
+    if (!target) return;
+    if (target === ONBOARD && fresh.learningAccess && fresh.crmStatus !== ONBOARD) {
+      setPayTarget(null);
+      setBusy(true);
+      try {
+        applyFresh(await onSave(fresh, { ...fresh, crmStatus: ONBOARD }), fresh);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    // Reached (or paid in full when "in part" was asked: the money decides): the warning goes.
+    if (fresh.crmStatus === target || (fresh.learningAccess && PAY_FIRST_STAGES.includes(fresh.crmStatus as CRMStatus))) {
+      setPayTarget(null);
+    }
+  };
+
+  // Super admin fast track: the server recorded the payment and the stage.
   const afterFastTrack = async () => {
     setPayTarget(null);
     onChanged?.();
     const fresh = await loadOrder(order.id).catch(() => null);
-    if (!fresh) return;
-    setSaved(fresh);
-    setOrder((cur) => {
-      const merged = { ...cur } as Record<string, unknown>;
-      SERVER_FIELDS.forEach((k) => (merged[k] = fresh[k]));
-      return merged as unknown as Order;
-    });
+    if (fresh) applyFresh(fresh);
   };
 
   // A re-plan whose first installment is already covered opens the learning: the stage moved on the server.
   const afterScheduleChanged = async () => {
     const fresh = await loadOrder(order.id).catch(() => null);
-    if (!fresh) return;
-    onChanged?.();
-    setSaved(fresh);
-    setOrder((cur) => {
-      const merged = { ...cur } as Record<string, unknown>;
-      SERVER_FIELDS.forEach((k) => (merged[k] = fresh[k]));
-      return merged as unknown as Order;
-    });
+    if (fresh) await afterPayment(fresh);
   };
 
   const handleConfirmReceived = async (payment: ManualPayment) => {
     const fresh = await onConfirmPayment(payment);
-    if (!fresh) return;
-    if (payTarget && fresh.crmStatus === payTarget) setPayTarget(null);
-    else if (payTarget === ONBOARD && fresh.learningAccess) {
-      setPayTarget(null);
-      window.alert(`Đã ghi nhận học phí, học viên đủ điều kiện vào học: bấm "${stages.name(ONBOARD)}" để chuyển.`);
-    }
-    setSaved(fresh);
-    setOrder((cur) => {
-      const merged = { ...cur } as Record<string, unknown>;
-      SERVER_FIELDS.forEach((k) => (merged[k] = fresh[k]));
-      return merged as unknown as Order;
-    });
+    if (fresh) await afterPayment(fresh);
   };
 
   // Add Note
