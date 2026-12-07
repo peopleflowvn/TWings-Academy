@@ -4,7 +4,7 @@
  * keep what is right. What has no field of its own (schooling, jobs, family…) is shown from the last read.
  */
 import React, { useRef, useState } from 'react';
-import { CheckSquare, Download, FileUp, Loader2, RefreshCw, Square, X } from 'lucide-react';
+import { CheckSquare, Download, FileText, FileUp, Loader2, RefreshCw, Square, X } from 'lucide-react';
 import { API_ROOT, apiFetch, api, ApiError } from '../../lib/api';
 
 /** The learner fields a CV can fill, in the order they are reviewed. */
@@ -98,23 +98,47 @@ export const LearnerCvBox: React.FC<{
   };
 
   return (
-    <div className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/50">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-bold text-slate-900">CV của học viên</h3>
-          <p className="text-slate-500">
-            PDF, Word (.docx) hoặc Excel (.xlsx) – kể cả mẫu “Thông tin ứng viên” của ngân hàng. Hệ thống đọc CV và đề xuất thông tin để bạn duyệt trước khi lưu.
-          </p>
+    <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-3.5 shadow-2xs text-xs">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <FileText className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-sm text-slate-900">CV của học viên</h3>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                  hasCv
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                {hasCv ? 'Đã tải lên' : 'Chưa có CV'}
+              </span>
+            </div>
+            <p className="text-slate-500 mt-0.5 leading-relaxed">
+              Hỗ trợ PDF, Word (.docx) hoặc Excel (.xlsx) – kể cả mẫu “Thông tin ứng viên” của ngân hàng. Hệ thống tự động trích xuất để bạn duyệt trước khi lưu.
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {hasCv && (
-            <a href={`${API_ROOT}/staff/learners/${learnerId}/cv/`} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-bold flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5" /> Tải CV
+            <a
+              href={`${API_ROOT}/staff/learners/${learnerId}/cv/`}
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-[#0073C1]" /> Tải CV
             </a>
           )}
           {hasCv && canEdit && (
-            <button type="button" disabled={reading} onClick={() => read()} className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-              <RefreshCw className="w-3.5 h-3.5" /> Đọc lại CV
+            <button
+              type="button"
+              disabled={reading}
+              onClick={() => read()}
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${reading ? 'animate-spin' : ''}`} /> Đọc lại CV
             </button>
           )}
           {canEdit && (
@@ -126,14 +150,19 @@ export const LearnerCvBox: React.FC<{
                 className="hidden"
                 onChange={(e) => e.target.files?.[0] && read(e.target.files[0])}
               />
-              <button type="button" disabled={reading} onClick={() => input.current?.click()} className="px-3 py-1.5 rounded-xl bg-[#0073C1] hover:bg-[#005fa3] text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-                {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />} {hasCv ? 'Thay CV' : 'Thêm CV'}
+              <button
+                type="button"
+                disabled={reading}
+                onClick={() => input.current?.click()}
+                className="px-3.5 py-2 rounded-xl bg-[#0073C1] hover:bg-[#005fa3] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs transition-colors"
+              >
+                {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />} {hasCv ? 'Thay CV' : 'Tải lên CV'}
               </button>
             </>
           )}
         </div>
       </div>
-      {error && <p className="text-red-600 font-bold">{error}</p>}
+      {error && <p className="text-red-600 font-bold bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
       <CvDetailsView details={details} />
       {result && (
         <CvReview
