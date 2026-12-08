@@ -19,7 +19,7 @@ def expire_checkouts(now=None) -> int:
         status="pending", hold_expires_at__lt=now, total_paid_amount=0, parent__isnull=True
     ):
         order.status, order.hold_expires_at = "cancelled", None
-        order.crm_status = stages.AGREED  # wanted it, did not pay: the consultant follows up
+        order.crm_status = stages.TO_PAY  # wanted it, did not pay: the consultant follows up
         order.save(update_fields=["status", "hold_expires_at", "crm_status", "updated_at"])
         Activity.objects.create(
             order=order,

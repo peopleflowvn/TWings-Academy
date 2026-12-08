@@ -41,7 +41,7 @@ def test_staff_moves(staff_client, course):
     order = Order.objects.create(customer_name="A", course=course, amount=1000, total_receivable=1000)
     for stage in (stages.PAID, stages.PART_PAID, stages.ONBOARD):
         assert _patch(client, order, crmStatus=stage).status_code == 400  # payments / studying only
-    assert _patch(client, order, crmStatus=stages.AGREED).status_code == 200
+    assert _patch(client, order, crmStatus=stages.TO_PAY).status_code == 200
 
     # A closed stage carries its own reason; "Từ chối lần 3" asks for one.
     assert _patch(client, order, crmStatus=stages.UNREACHABLE).status_code == 200
@@ -177,3 +177,39 @@ def test_a_stage_added_does_what_its_group_says(staff_client, course):
         == 200
     )
     assert stages.group_of(wrong["code"]) == stages.G_CALL_AGAIN
+
+
+def test_merge_agreed_into_to_pay_migration_backfills_and_renumbers(course):
+    migration = importlib.import_module("apps.crm.migrations.0029_merge_agreed_into_to_pay")
+    # Simulate pre-migration state: old "agreed" stage & old numbering in ListItem + orders on "agreed".
+    ListItem.objects.update_or_create(
+        kind=stages.KIND,
+        code="agreed",
+        defaults={"value": "3. Đồng ý học", "group": stages.G_OPEN, "position": 2, "is_active": True},
+    )
+    ListItem.objects.filter(kind=stages.KIND, code=stages.TO_PAY).update(
+        value="4. Cần đóng học phí", position=3
+    )
+    ListItem.objects.filter(kind=stages.KIND, code=stages.PAID).update(value="5. Đã đóng phí", position=4)
+    ListItem.objects.filter(kind=stages.KIND, code=stages.PART_PAID).update(
+        value="6. Đã đóng 1 phần học phí", position=5
+    )
+    ListItem.objects.filter(kind=stages.KIND, code=stages.ONBOARD).update(value="7. Onboard", position=6)
+    a = Order.objects.create(customer_name="Old Agreed", course=course, crm_status="agreed")
+    b = Order.objects.create(customer_name="Old Label", course=course, crm_status="3. Đồng ý học")
+
+    migration.merge_and_renumber(django_apps, None)
+
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert a.crm_status == stages.TO_PAY and b.crm_status == stages.TO_PAY
+    assert not ListItem.objects.filter(kind=stages.KIND, code="agreed").exists()
+    assert stages.name(stages.TO_PAY) == "3. Đồng ý học – Cần đóng học phí"
+    assert stages.name(stages.PAID) == "4. Đã đóng phí"
+    assert stages.name(stages.PART_PAID) == "5. Đã đóng 1 phần học phí"
+    assert stages.name(stages.ONBOARD) == "6. Onboard"
+    # Legacy spellings still map cleanly for Excel imports.
+    assert stages.code_of("3. Đồng ý học") == stages.TO_PAY
+    assert stages.code_of("4. Cần đóng học phí") == stages.TO_PAY
+    assert stages.code_of("5. Đã đóng phí") == stages.PAID
+    assert stages.code_of("7. Onboard") == stages.ONBOARD

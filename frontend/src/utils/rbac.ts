@@ -18,7 +18,7 @@ export const SYSTEM_PERMISSIONS: PermissionDefinition[] = [
     id: 'perm-crm-2',
     code: 'crm.edit_status',
     name: 'Cập nhật tiến trình tư vấn (Pipeline)',
-    description: 'Chuyển giai đoạn khách hàng (1. Tiềm năng … 7. Onboard, các trạng thái từ chối)',
+    description: 'Chuyển giai đoạn khách hàng (1. Tiềm năng … 6. Onboard, các trạng thái từ chối)',
     category: 'crm',
     categoryLabel: '1. CRM & Quản Lý Đơn Hàng',
     riskLevel: 'medium'

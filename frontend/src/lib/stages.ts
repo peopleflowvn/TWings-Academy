@@ -18,7 +18,6 @@ export interface StageDef {
 
 export const POTENTIAL: CRMStatus = 'potential';
 export const CONSULTING: CRMStatus = 'consulting';
-export const AGREED: CRMStatus = 'agreed';
 export const TO_PAY: CRMStatus = 'to_pay';
 export const PAID: CRMStatus = 'paid';
 export const PART_PAID: CRMStatus = 'part_paid';
@@ -44,11 +43,10 @@ const builtin = (code: CRMStatus, name: string, group: StageGroup): StageDef => 
 export const DEFAULT_STAGES: StageDef[] = [
   builtin(POTENTIAL, '1. Tiềm năng', 'open'),
   builtin(CONSULTING, '2. Đang tư vấn', 'open'),
-  builtin(AGREED, '3. Đồng ý học', 'open'),
-  builtin(TO_PAY, '4. Cần đóng học phí', 'open'),
-  builtin(PAID, '5. Đã đóng phí', 'paid'),
-  builtin(PART_PAID, '6. Đã đóng 1 phần học phí', 'paid'),
-  builtin(ONBOARD, '7. Onboard', 'onboard'),
+  builtin(TO_PAY, '3. Đồng ý học – Cần đóng học phí', 'open'),
+  builtin(PAID, '4. Đã đóng phí', 'paid'),
+  builtin(PART_PAID, '5. Đã đóng 1 phần học phí', 'paid'),
+  builtin(ONBOARD, '6. Onboard', 'onboard'),
   builtin(REFUSED_1, '0. Từ chối lần 1', 'call_again'),
   builtin(REFUSED_2, '0. Từ chối lần 2', 'call_again'),
   builtin(REFUSED_3, '0. Từ chối lần 3', 'closed'),
@@ -64,7 +62,6 @@ export const FROM_PAYMENTS: CRMStatus[] = [PAID, PART_PAID];
 const DOTS: Record<string, string> = {
   [POTENTIAL]: 'bg-blue-500',
   [CONSULTING]: 'bg-indigo-500',
-  [AGREED]: 'bg-amber-500',
   [TO_PAY]: 'bg-orange-500',
   [PAID]: 'bg-emerald-500',
   [PART_PAID]: 'bg-teal-500',
