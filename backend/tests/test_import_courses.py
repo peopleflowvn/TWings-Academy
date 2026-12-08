@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 from django.core.management import call_command
+from django.utils import timezone
 
 from apps.catalog.models import Cohort, Course, Instructor, Partner
 
@@ -15,7 +16,7 @@ def test_preview_writes_nothing():
     assert not Course.objects.exists() and not Instructor.objects.exists()
 
 
-def test_import_creates_the_courses_once_and_publishes_what_is_ready():
+def test_import_creates_the_courses_once_and_publishes_what_is_ready(monkeypatch):
     call_command("import_courses", "--apply")
     assert Course.objects.count() == 10 and not Course.objects.filter(status="published").exists()
     rb = Course.objects.get(slug="quan-he-khach-hang-ca-nhan-rb-dao-tao-thuc-chien-tai-msb")
@@ -27,15 +28,18 @@ def test_import_creates_the_courses_once_and_publishes_what_is_ready():
     assert not Course.objects.filter(instructors__isnull=True).exists()
     assert Cohort.objects.count() == 10 and Cohort.objects.exclude(code="").count() == 10
 
+    # The classes in the sheet have real dates (2026-11/12), so pin "today" before the earliest deadline/start
+    # when checking the publishing checklist and website visibility.
+    first_day = min(d for c in Cohort.objects.all() for d in (c.registration_deadline, c.start_date) if d)
+    before_start = first_day - timedelta(days=1)
+    monkeypatch.setattr(timezone, "localdate", lambda *a, **kw: before_start)
+
     Instructor.objects.filter(name="Vũ Thu Phương").update(avatar="https://x/a.jpg")
     call_command("import_courses", "--apply", "--publish")  # again: updated, not copied
     assert Course.objects.count() == 10 and Instructor.objects.count() == 4 and Cohort.objects.count() == 10
     assert Course.objects.filter(status="published").count() == 10  # every course passes the checklist
     assert Instructor.objects.get(name="Vũ Thu Phương").avatar == "https://x/a.jpg"  # staff's photo kept
-    # On the site while recruiting: checked on the day before the earliest deadline / start in the sheets
-    # (the classes there are real ones, so their dates pass).
-    first_day = min(d for c in Cohort.objects.all() for d in (c.registration_deadline, c.start_date) if d)
-    assert Cohort.objects.on_website(today=first_day - timedelta(days=1)).count() == 10
+    assert Cohort.objects.on_website(today=before_start).count() == 10
 
 
 def test_the_stand_in_instructor_of_the_first_import_is_replaced():
