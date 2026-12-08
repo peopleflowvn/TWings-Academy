@@ -11,7 +11,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Course, CRMStatus, Order } from '../../types';
-import { LeadWorkspace } from '../../components/cms/LeadWorkspace';
+import { UnifiedLearnerWorkspace, WorkspaceMode } from '../../components/cms/UnifiedLearnerWorkspace';
 import { LeadPipelineView, PipelineScope } from '../../components/cms/LeadPipelineView';
 import { confirmOrderPayment, loadOrder, saveOrderChanges, usePrograms } from '../data';
 import { ClassesView, Draft, useClasses } from './IntakesPage';
@@ -26,10 +26,13 @@ function readUrl() {
   const ownPipeline = Boolean(orderId) && !campaignId;
   const view: View =
     params.get('view') === 'kanban' || ownPipeline || (campaignId && params.get('view') !== 'campaigns') ? 'kanban' : 'campaigns';
+  const modeParam = params.get('mode');
+  const workspaceMode: WorkspaceMode = modeParam === 'profile' ? 'profile' : 'submission';
   return {
     view,
     orderId,
     ownPipeline,
+    workspaceMode,
     scope: (campaignId || 'all') as PipelineScope,
     creating: params.get('action') === 'new_campaign',
     courseId: params.get('courseId') || '' // "new class for this course" from the course page
@@ -49,6 +52,7 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
       : null
   );
   const [selectedLead, setSelectedLead] = useState<Order | null>(null);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(initial.workspaceMode);
   const [refreshKey, setRefreshKey] = useState(0);
 
   // The course list may arrive after the page: open the new-class form then.
@@ -61,7 +65,7 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
 
   // A lead opens with its full record from the server (the pipeline holds a summary of each lead).
   const [payForStage, setPayForStage] = useState<CRMStatus | null>(null);
-  const openLead = (lead: Pick<Order, 'id'>, stage?: CRMStatus, ownPipeline = false) => {
+  const openLead = (lead: Pick<Order, 'id'>, stage?: CRMStatus, ownPipeline = false, mode: WorkspaceMode = 'submission') => {
     loadOrder(lead.id)
       .then((o) => {
         if (ownPipeline) {
@@ -70,6 +74,7 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
           setView('kanban');
         }
         setPayForStage(stage ?? null);
+        setWorkspaceMode(mode);
         setSelectedLead(o);
       })
       .catch((err: Error) => window.alert(`Không mở được hồ sơ: ${err.message}`));
@@ -86,11 +91,17 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
       params.delete('action');
       params.delete('courseId');
     }
-    if (selectedLead) params.set('orderId', selectedLead.id);
-    else params.delete('orderId');
+    if (selectedLead) {
+      params.set('orderId', selectedLead.id);
+      if (workspaceMode === 'profile') params.set('mode', 'profile');
+      else params.delete('mode');
+    } else {
+      params.delete('orderId');
+      params.delete('mode');
+    }
     const next = `${window.location.pathname}?${params.toString()}`;
     if (next !== window.location.pathname + window.location.search) window.history.replaceState(null, '', next);
-  }, [view, scope, editing, selectedLead]);
+  }, [view, scope, editing, selectedLead, workspaceMode]);
 
   useEffect(() => {
     const sync = () => {
@@ -109,7 +120,7 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
 
   // Deep link ?orderId=: open that registration, as stored on the server (without a class: in its own).
   useEffect(() => {
-    if (initial.orderId) openLead({ id: initial.orderId }, undefined, initial.ownPipeline);
+    if (initial.orderId) openLead({ id: initial.orderId }, undefined, initial.ownPipeline, initial.workspaceMode);
   }, []);
 
   const openPipeline = (next: PipelineScope) => {
@@ -157,23 +168,28 @@ export const AdmissionsPage: React.FC<{ courses: Course[] }> = ({ courses }) => 
       )}
 
       {selectedLead && (
-        <LeadWorkspace
-          key={selectedLead.id}
-          order={selectedLead}
+        <UnifiedLearnerWorkspace
+          key={selectedLead.learnerId || selectedLead.id}
+          variant="modal"
+          learnerId={selectedLead.learnerId}
+          initialOrder={selectedLead}
+          initialMode={workspaceMode}
           payForStage={payForStage}
-          onChanged={() => setRefreshKey((k) => k + 1)}
-          onClose={() => setSelectedLead(null)}
-          onOpenOrder={(id) => openLead({ id })}
-          onDeleted={() => setRefreshKey((k) => k + 1)}
           courses={courses}
           programs={programs}
-          onSave={async (previous, updated) => {
+          onClose={() => setSelectedLead(null)}
+          onChanged={() => setRefreshKey((k) => k + 1)}
+          onOrderChange={(fresh) => setSelectedLead(fresh)}
+          onModeChange={setWorkspaceMode}
+          onSaveOrder={async (previous, updated) => {
             const fresh = await saveOrderChanges(previous, updated);
+            setSelectedLead(fresh);
             setRefreshKey((k) => k + 1);
             return fresh;
           }}
-          onConfirmPayment={async (payment) => {
-            const fresh = await confirmOrderPayment(selectedLead.id, payment);
+          onConfirmPayment={async (orderId, payment) => {
+            const fresh = await confirmOrderPayment(orderId, payment);
+            if (fresh) setSelectedLead(fresh);
             setRefreshKey((k) => k + 1);
             return fresh;
           }}

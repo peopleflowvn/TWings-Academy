@@ -66,6 +66,12 @@ interface LeadWorkspaceProps {
   /** The catalogue (courses on sale and programs) for the course of this registration. */
   courses: Course[];
   programs: ProgramOption[];
+  /** Render inline as a page card instead of a fixed modal overlay (used inside UnifiedLearnerWorkspace). */
+  embedded?: boolean;
+  /** Optional top bar rendered inside the workspace header (Profile <-> Submission mode toggle). */
+  modeSwitcher?: React.ReactNode;
+  /** Switch directly to the learner's Profile mode instead of navigating away. */
+  onOpenLearnerProfile?: () => void;
 }
 
 interface Consultant { id: string; name: string }
@@ -140,6 +146,9 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
   onChanged,
   courses,
   programs,
+  embedded = false,
+  modeSwitcher,
+  onOpenLearnerProfile,
 }) => {
   const [order, setOrder] = useState<Order>(initialOrder);
   const lists = useCrmLists();
@@ -228,7 +237,7 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
         e.preventDefault();
         handleSave();
       }
-      if (e.key === 'Escape' && !showResendEmailModal) {
+      if (e.key === 'Escape' && !embedded && !showResendEmailModal) {
         requestClose();
       }
     };
@@ -426,13 +435,28 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-0 sm:p-4 animate-fadeIn overflow-hidden">
+    <div
+      className={
+        embedded
+          ? 'animate-fadeIn'
+          : 'fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-0 sm:p-4 animate-fadeIn overflow-hidden'
+      }
+    >
       {gate.dialog}
       <div
-        className={`bg-white rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col transition-all duration-200 ${
-          isFullScreen ? 'w-full h-full rounded-none' : 'max-w-7xl w-full h-full sm:h-auto sm:max-h-[96vh] rounded-none sm:rounded-2xl'
+        className={`bg-white border border-slate-200/80 overflow-hidden flex flex-col transition-all duration-200 ${
+          embedded
+            ? 'rounded-2xl shadow-2xs w-full'
+            : isFullScreen
+            ? 'w-full h-full rounded-none shadow-2xl'
+            : 'max-w-7xl w-full h-full sm:h-auto sm:max-h-[96vh] rounded-none sm:rounded-2xl shadow-2xl'
         }`}
       >
+        {modeSwitcher && (
+          <div className="px-4 sm:px-6 py-2.5 bg-slate-50/90 border-b border-slate-200/80 shrink-0">
+            {modeSwitcher}
+          </div>
+        )}
         {/* ================================================================= */}
         {/* 1. TOP HEADER & BREADCRUMBS COMMAND BAR */}
         {/* ================================================================= */}
@@ -584,14 +608,16 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
                 <Printer className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsFullScreen(!isFullScreen)}
-                className="p-2 text-slate-500 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer hidden sm:flex items-center justify-center"
-                title={isFullScreen ? 'Thu nhỏ giao diện' : 'Mở rộng toàn màn hình'}
-              >
-                {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
+              {!embedded && (
+                <button
+                  type="button"
+                  onClick={() => setIsFullScreen(!isFullScreen)}
+                  className="p-2 text-slate-500 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer hidden sm:flex items-center justify-center"
+                  title={isFullScreen ? 'Thu nhỏ giao diện' : 'Mở rộng toàn màn hình'}
+                >
+                  {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+              )}
 
               {canDelete && (
                 <button
@@ -605,14 +631,16 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={requestClose}
-                className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-                title="Đóng cửa sổ (Esc)"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              {!embedded && (
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                  title="Đóng cửa sổ (Esc)"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -833,9 +861,13 @@ export const LeadWorkspace: React.FC<LeadWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isDirty && !window.confirm('Hồ sơ đăng ký có thay đổi chưa lưu. Mở hồ sơ học viên và bỏ các thay đổi này?')) return;
-                          onClose();
-                          navigate(`/sales/learners?id=${encodeURIComponent(order.learnerId || '')}`);
+                          if (isDirty && !window.confirm('Hồ sơ đăng ký có thay đổi chưa lưu. Chuyển sang hồ sơ học viên và bỏ các thay đổi này?')) return;
+                          if (onOpenLearnerProfile) {
+                            onOpenLearnerProfile();
+                          } else {
+                            onClose();
+                            navigate(`/sales/learners?id=${encodeURIComponent(order.learnerId || '')}`);
+                          }
                         }}
                         className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
                       >

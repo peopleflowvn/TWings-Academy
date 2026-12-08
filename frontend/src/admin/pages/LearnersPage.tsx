@@ -62,6 +62,7 @@ import { EMAIL_STATUS_LABELS } from '../../components/cms/emailCategories';
 import { EmailSendLog } from '../../types';
 import { LearnerMatchReview } from '../../components/cms/LearnerMatchReview';
 import { CvDetails, LearnerCvBox } from '../../components/cms/LearnerCvImport';
+import { UnifiedLearnerWorkspace } from '../../components/cms/UnifiedLearnerWorkspace';
 
 interface LearnerRow {
   id: string;
@@ -75,6 +76,8 @@ interface LearnerRow {
   paidRegistrations: number;
   lastRegistrationAt: string | null;
 }
+
+export type LearnerRegistrationSummary = Registration;
 
 interface Registration {
   id: string;
@@ -166,8 +169,21 @@ const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ?
 
 export const LearnersPage: React.FC<{ courses: Course[] }> = ({ courses }) => {
   const search = useAppSearch();
+  const programs = usePrograms();
   const id = search.get('id');
-  return id ? <LearnerProfile key={id} id={id} courses={courses} /> : <LearnerList />;
+  const orderId = search.get('orderId');
+  return id ? (
+    <UnifiedLearnerWorkspace
+      key={id}
+      variant="page"
+      learnerId={id}
+      initialOrderId={orderId}
+      courses={courses}
+      programs={programs}
+    />
+  ) : (
+    <LearnerList />
+  );
 };
 
 // ---------------------------------------------------------------- list
@@ -381,7 +397,40 @@ const relativeTime = (iso?: string | null) => {
   return d.toLocaleDateString('vi-VN');
 };
 
-const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, courses }) => {
+export interface LearnerProfileProps {
+  id: string;
+  courses: Course[];
+  /** True when rendered inside the Kanban/CRM modal overlay. */
+  embedded?: boolean;
+  /** Mode switcher bar (Profile <-> Submission) rendered in the top bar. */
+  modeSwitcher?: React.ReactNode;
+  /** Switch in-place to Submission mode for a given orderId instead of navigating away. */
+  onOpenSubmission?: (orderId: string) => void;
+  /** Report loaded registrations up to UnifiedLearnerWorkspace so the switcher dropdown stays populated. */
+  onRegistrationsLoaded?: (regs: Registration[]) => void;
+  /** Notify parent when learner data / CV / owner / merge changed. */
+  onLearnerUpdated?: () => void;
+  /** Notify parent when learner is permanently deleted. */
+  onDeleted?: () => void;
+}
+
+export const LearnerProfile: React.FC<LearnerProfileProps> = ({
+  id,
+  courses,
+  embedded = false,
+  modeSwitcher,
+  onOpenSubmission,
+  onRegistrationsLoaded,
+  onLearnerUpdated,
+  onDeleted
+}) => {
+  const openReg = useCallback(
+    (orderId: string) => {
+      if (onOpenSubmission) onOpenSubmission(orderId);
+      else openRegistration(orderId);
+    },
+    [onOpenSubmission]
+  );
   const canEdit = useStaffCan('crm.edit_status');
   const canAssign = useStaffCan('crm.assign_pic');
   const superAdmin = useIsSuperAdmin();
@@ -432,17 +481,22 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
     if (!window.confirm(`Xóa hẳn học viên "${learner.fullName}"? Không hoàn tác được (tài khoản Moodle giữ nguyên).${what}`)) return;
     try {
       await api.delete(`/staff/learners/${id}/`);
-      navigate('/sales/learners');
+      if (onDeleted) onDeleted();
+      else navigate('/sales/learners');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không xóa được học viên.');
     }
   };
+
+  const onRegsRef = useRef(onRegistrationsLoaded);
+  onRegsRef.current = onRegistrationsLoaded;
 
   const load = useCallback(async () => {
     try {
       const data = await api.get<LearnerDetail>(`/staff/learners/${id}/`);
       setLearner(data);
       setForm(Object.fromEntries(EDITABLE.map((k) => [k, ((data as unknown as Record<string, unknown>)[k] as string) || ''])));
+      onRegsRef.current?.(data.registrations);
       setError('');
     } catch (e) {
       setError(errorText(e));
@@ -481,6 +535,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
     try {
       await api.patch(`/staff/learners/${id}/`, dirty);
       await load();
+      onLearnerUpdated?.();
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
@@ -505,6 +560,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
     try {
       await api.patch(`/staff/learners/${id}/`, { ownerId: ownerId || null });
       await load();
+      onLearnerUpdated?.();
     } catch (e) {
       setError(errorText(e));
     }
@@ -674,23 +730,32 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
   };
 
   return (
-    <div className="space-y-5 pb-16">
+    <div className={`space-y-5 ${embedded ? 'pb-6' : 'pb-16'}`}>
       {/* =================================================================== */}
       {/* 1. TOP BREADCRUMB & PROFILE HERO HEADER                             */}
       {/* =================================================================== */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        {modeSwitcher && (
+          <div className="px-5 py-2.5 bg-slate-50/95 border-b border-slate-200/80">
+            {modeSwitcher}
+          </div>
+        )}
         {/* Top utility strip */}
-        <div className="px-5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-5 py-2.5 bg-slate-50/60 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-slate-500 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate('/sales/learners')}
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-[#0073C1] transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Danh sách học viên</span>
-            </button>
-            <span className="text-slate-300">/</span>
+            {!embedded && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate('/sales/learners')}
+                  className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-[#0073C1] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Danh sách học viên</span>
+                </button>
+                <span className="text-slate-300">/</span>
+              </>
+            )}
             <span className="font-mono text-slate-700 font-semibold truncate">{learner.code}</span>
           </div>
 
@@ -1160,7 +1225,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
 
                           <button
                             type="button"
-                            onClick={() => openRegistration(r.id)}
+                            onClick={() => openReg(r.id)}
                             className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#0073C1] hover:text-white hover:border-[#0073C1] text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                           >
                             <span>Mở hồ sơ</span>
@@ -1275,7 +1340,10 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
                   canEdit={canEdit}
                   current={learner as unknown as Record<string, unknown>}
                   details={learner.cvDetails || {}}
-                  onSaved={load}
+                  onSaved={async () => {
+                    await load();
+                    onLearnerUpdated?.();
+                  }}
                 />
               </div>
 
@@ -1605,7 +1673,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
                                 <span>·</span>
                                 <button
                                   type="button"
-                                  onClick={() => openRegistration(h.orderId!)}
+                                  onClick={() => openReg(h.orderId!)}
                                   className="text-slate-600 hover:text-[#0073C1] font-semibold inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <span>{h.courseTitle || h.orderCode}</span>
@@ -1682,7 +1750,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
                           {a.orderId && (
                             <button
                               type="button"
-                              onClick={() => openRegistration(a.orderId)}
+                              onClick={() => openReg(a.orderId)}
                               className="text-[11px] font-bold text-[#0073C1] hover:underline inline-flex items-center gap-1 cursor-pointer"
                             >
                               Mở đăng ký liên quan <ExternalLink className="w-3 h-3" />
@@ -1725,7 +1793,7 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
                         {p.orderId && (
                           <button
                             type="button"
-                            onClick={() => openRegistration(p.orderId)}
+                            onClick={() => openReg(p.orderId)}
                             className="text-[11px] font-bold text-[#0073C1] hover:underline inline-flex items-center gap-1 cursor-pointer"
                           >
                             Mở đăng ký liên quan <ExternalLink className="w-3 h-3" />
@@ -1954,14 +2022,28 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
         </aside>
       </div>
 
-      {registering && <RegisterDialog learner={learner} courses={courses} programs={programs} onClose={() => setRegistering(false)} />}
+      {registering && (
+        <RegisterDialog
+          learner={learner}
+          courses={courses}
+          programs={programs}
+          onClose={() => setRegistering(false)}
+          onCreated={async (orderId) => {
+            setRegistering(false);
+            await load();
+            onLearnerUpdated?.();
+            openReg(orderId);
+          }}
+        />
+      )}
       {merging && (
         <MergeDialog
           learner={learner}
           onClose={() => setMerging(false)}
-          onMerged={() => {
+          onMerged={async () => {
             setMerging(false);
-            load();
+            await load();
+            onLearnerUpdated?.();
           }}
         />
       )}
@@ -1971,11 +2053,18 @@ const LearnerProfile: React.FC<{ id: string; courses: Course[] }> = ({ id, cours
 };
 
 /** A new registration of this learner: priced, assigned and checked for duplicates by the server. */
-const RegisterDialog: React.FC<{ learner: LearnerDetail; courses: Course[]; programs: ProgramOption[]; onClose: () => void }> = ({
+const RegisterDialog: React.FC<{
+  learner: LearnerDetail;
+  courses: Course[];
+  programs: ProgramOption[];
+  onClose: () => void;
+  onCreated?: (orderId: string) => void;
+}> = ({
   learner,
   courses,
   programs,
-  onClose
+  onClose,
+  onCreated
 }) => {
   const [courseId, setCourseId] = useState('');
   const lists = useCrmLists();
@@ -2002,7 +2091,8 @@ const RegisterDialog: React.FC<{ learner: LearnerDetail; courses: Course[]; prog
         source,
         consultNeed: note
       });
-      openRegistration(order.id);
+      if (onCreated) onCreated(order.id);
+      else openRegistration(order.id);
     } catch (err) {
       setError(errorText(err));
       setSaving(false);
