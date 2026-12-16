@@ -29,6 +29,53 @@ case "$TASK" in
       sudo journalctl -t twings-deploy -n 20 --no-pager || true'
     ;;
 
+  smtp-check)
+    remote 'set -e
+      echo "=== VPS Public IP ==="
+      curl -4 -s -m 5 https://ifconfig.me || true; echo
+      echo "=== Backend container SMTP connectivity ==="
+      cd /opt/twings && sudo docker compose exec -T backend python -c "
+import socket, smtplib, ssl, time
+from apps.notifications import config as ec, resend
+
+print(\"Configured provider:\", ec.active_provider(), \"fallback:\", ec.fallback_enabled())
+sc = ec.smtp_settings()
+print(\"SMTP host/port/user/tls/ssl:\", sc[\"host\"], sc[\"port\"], sc[\"username\"], sc[\"use_tls\"], sc[\"use_ssl\"], \"has_pw:\", bool(sc[\"password\"]))
+
+targets = [
+    (sc[\"host\"] or \"email.tnginter.com\", 587),
+    (sc[\"host\"] or \"email.tnginter.com\", 465),
+    (sc[\"host\"] or \"email.tnginter.com\", 25),
+    (\"smtp.office365.com\", 587),
+    (\"smtp.gmail.com\", 587),
+]
+for host, port in targets:
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        addrs = sorted({str(i[4][0]) for i in infos})
+    except Exception as e:
+        print(f\"DNS FAIL {host}: {e}\")
+        continue
+    t0 = time.monotonic()
+    try:
+        s = socket.create_connection((host, port), timeout=5)
+        banner = \"\"
+        if port != 465:
+            s.settimeout(3)
+            try:
+                banner = s.recv(200).decode(\"utf-8\", \"replace\").strip()
+            except Exception:
+                pass
+        s.close()
+        print(f\"OK   {host}:{port} {addrs} in {time.monotonic()-t0:.2f}s {banner[:80]}\")
+    except Exception as e:
+        print(f\"FAIL {host}:{port} {addrs} in {time.monotonic()-t0:.2f}s -> {type(e).__name__}: {e}\")
+
+print(\"=== Django check_smtp_connection() ===\")
+print(resend.check_smtp_connection())
+" || true'
+    ;;
+
   bootstrap)
     [[ "$CI_DEPLOY_PUBKEY" =~ ^ssh-ed25519\  ]] || { echo "repository variable CI_DEPLOY_PUBKEY missing"; exit 1; }
     # bootstrap.sh restarts Docker and rewrites sshd/firewall: only for a host that runs nothing else.
