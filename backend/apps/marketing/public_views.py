@@ -21,9 +21,7 @@ def _perform_unsubscribe(token: str) -> CampaignRecipient | None:
     if rec.unsubscribed_at is None:
         rec.unsubscribed_at = now
         rec.save(update_fields=["unsubscribed_at", "updated_at"])
-        EmailCampaign.objects.filter(pk=rec.campaign_id).update(
-            unsubscribe_count=F("unsubscribe_count") + 1
-        )
+        EmailCampaign.objects.filter(pk=rec.campaign_id).update(unsubscribe_count=F("unsubscribe_count") + 1)
     if rec.contact.status != "unsubscribed":
         MarketingContact.objects.filter(pk=rec.contact_id).update(
             status="unsubscribed",
@@ -97,4 +95,3 @@ def click_redirect_view(request, token: str):
         target = append_utm(target, rec.campaign.slug)
 
     return HttpResponseRedirect(target)
-

@@ -254,9 +254,7 @@ def commit_import(
     existing_contacts = {
         c.email_index: c for c in MarketingContact.objects.filter(email_index__in=seen_in_file)
     }
-    learner_by_email = {
-        lr.email_index: lr for lr in Learner.objects.filter(email_index__in=seen_in_file)
-    }
+    learner_by_email = {lr.email_index: lr for lr in Learner.objects.filter(email_index__in=seen_in_file)}
 
     created_count = 0
     updated_count = 0

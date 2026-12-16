@@ -8,4 +8,3 @@ from .campaigns import deliver_campaign
 @task
 def deliver_campaign_task(campaign_id: str) -> None:
     deliver_campaign(campaign_id)
-

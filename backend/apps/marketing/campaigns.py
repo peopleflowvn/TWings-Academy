@@ -82,9 +82,7 @@ def resolve_audience(campaign: EmailCampaign):
         if course_ids:
             enrolled_emails = {
                 email_key(e)
-                for e in Order.objects.filter(
-                    course_id__in=course_ids, crm_status__in=stages.ENROLLED
-                )
+                for e in Order.objects.filter(course_id__in=course_ids, crm_status__in=stages.ENROLLED)
                 .exclude(customer_email="")
                 .values_list("customer_email", flat=True)
             }
@@ -114,7 +112,7 @@ def render_course_cards(courses, site_url: str) -> str:
         cohort = next_cohorts.get(c.pk)
         start_html = (
             f'<div style="font-size:12px;color:#0F766E;font-weight:700;margin-top:4px;">'
-            f'Khai giảng gần nhất: {cohort.start_date.strftime("%d/%m/%Y")}</div>'
+            f"Khai giảng gần nhất: {cohort.start_date.strftime('%d/%m/%Y')}</div>"
             if cohort and cohort.start_date
             else ""
         )
@@ -203,7 +201,7 @@ def render_campaign_email(
         '<div style="margin-top:24px;padding-top:14px;border-top:1px solid #E2E8F0;'
         'font-size:11px;color:#64748B;line-height:1.5;">'
         "Bạn nhận được email giới thiệu khóa học này từ danh sách quan tâm của TWings Academy. "
-        f'Nếu không muốn nhận thêm tin khuyến mãi, bạn có thể '
+        f"Nếu không muốn nhận thêm tin khuyến mãi, bạn có thể "
         f'<a href="{escape(unsub_url)}" style="color:#475569;text-decoration:underline;">'
         "hủy đăng ký tại đây</a>."
         "</div>"
@@ -350,11 +348,7 @@ def deliver_campaign(campaign_id: str) -> None:
 
 def sync_webhook_event(email_log: EmailLog, event_type: str) -> None:
     """Mirror Resend webhook events onto CampaignRecipient, EmailCampaign, and MarketingContact."""
-    rec = (
-        CampaignRecipient.objects.select_related("contact", "campaign")
-        .filter(email_log=email_log)
-        .first()
-    )
+    rec = CampaignRecipient.objects.select_related("contact", "campaign").filter(email_log=email_log).first()
     if rec is None:
         return
 

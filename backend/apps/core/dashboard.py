@@ -212,9 +212,7 @@ class SystemHealthView(APIView):
                 "email_webhook",
                 "Webhook trạng thái email",
                 webhook_ok,
-                "Đã cấu hình"
-                if webhook_ok
-                else "Chưa cấu hình: không theo dõi được đã nhận/đã mở",
+                "Đã cấu hình" if webhook_ok else "Chưa cấu hình: không theo dõi được đã nhận/đã mở",
                 "warning",
             )
         last_txn = BankTransaction.objects.order_by("-created_at").first()

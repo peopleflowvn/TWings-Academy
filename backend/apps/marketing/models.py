@@ -35,9 +35,7 @@ class AudienceList(BaseModel):
     slug = models.SlugField(max_length=80, unique=True, blank=True)
     description = models.CharField(max_length=500, blank=True)
     source = models.CharField(max_length=120, blank=True)
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
-    )
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
 
     class Meta:
         ordering = ["-created_at"]

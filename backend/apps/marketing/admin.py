@@ -52,4 +52,3 @@ class CampaignRecipientAdmin(admin.ModelAdmin):
 @admin.register(CampaignClick)
 class CampaignClickAdmin(admin.ModelAdmin):
     list_display = ("campaign", "recipient", "url", "clicked_at")
-

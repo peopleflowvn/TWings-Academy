@@ -115,4 +115,3 @@ def sync_learners_to_list(
             else:
                 updated += 1
     return {"created": created, "updated": updated, "synced_at": timezone.now()}
-

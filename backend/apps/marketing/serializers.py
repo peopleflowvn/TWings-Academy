@@ -220,4 +220,3 @@ class CampaignRecipientSerializer(serializers.ModelSerializer):
             "click_count",
             "unsubscribed_at",
         ]
-
