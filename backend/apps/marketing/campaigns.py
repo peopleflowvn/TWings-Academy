@@ -213,9 +213,11 @@ def render_campaign_email(
             body = f"{body}\n{unsub_footer}"
 
     if campaign.preview_text:
+        # Zero-width padding stops Gmail/Outlook from pulling footer text into the inbox preview line.
+        pad = "&zwnj;&nbsp;" * 40
         preheader = (
-            '<div style="display:none;max-height:0;overflow:hidden;opacity:0;">'
-            f"{escape(campaign.preview_text)}</div>"
+            '<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;'
+            f'opacity:0;overflow:hidden;mso-hide:all;">{escape(campaign.preview_text)}{pad}</div>'
         )
         if re.search(r"<body\b[^>]*>", body, re.IGNORECASE):
             body = re.sub(

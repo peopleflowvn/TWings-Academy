@@ -243,9 +243,11 @@ def test_seeded_marketing_templates_and_msb_khoa_09_campaign(staff_client):
     msb_tpl = next(t for t in tpls if t["slug"] == "tuyen-sinh-thuc-tap-msb-khoa-09")
     assert "5.000.000" in msb_tpl["htmlBody"]
     assert "header-tuyen-sinh-msb.jpg" in msb_tpl["htmlBody"]
-    assert "btn-dang-ky-ngay.jpg" in msb_tpl["htmlBody"]
-    assert "btn-gioi-thieu-ngay.jpg" in msb_tpl["htmlBody"]
     assert "footer-twings-contact.jpg" in msb_tpl["htmlBody"]
+    assert "ĐĂNG KÝ NGAY" in msb_tpl["htmlBody"]
+    assert "GIỚI THIỆU NGAY" in msb_tpl["htmlBody"]
+    assert "@media only screen" in msb_tpl["htmlBody"]
+    assert "<!--[if mso]>" in msb_tpl["htmlBody"]
 
     # Built-in template cannot be deleted, but can be duplicated & cloned into a campaign
     assert sales.delete(f"/api/v1/staff/marketing/templates/{msb_tpl['id']}/").status_code == 400

@@ -21,7 +21,9 @@ logger = logging.getLogger(__name__)
 
 RESEND_API_URL = "https://api.resend.com/emails"
 RESEND_DOMAINS_URL = "https://api.resend.com/domains"
-SMTP_TIMEOUT = 20
+# Keep interactive SMTP calls well under Gunicorn's 30s worker timeout so failed checks never stall tabs.
+SMTP_TIMEOUT = 12
+SMTP_CHECK_TIMEOUT = 8
 WEBHOOK_TOLERANCE_SECONDS = 5 * 60
 
 
@@ -120,8 +122,11 @@ def _smtp_send(
     msg: EmailMessage,
     envelope_from: str,
     all_recipients: list[str],
+    *,
+    timeout: int = SMTP_TIMEOUT,
+    retries: int = 0,
 ) -> str:
-    """Send a MIME message via SMTP (Office 365 / Exchange / custom). Separated so tests can mock it."""
+    """Send a MIME message via SMTP (Exchange / custom). Separated so tests can mock it."""
     host = smtp_cfg["host"]
     port = smtp_cfg["port"]
     username = smtp_cfg["username"]
@@ -131,14 +136,15 @@ def _smtp_send(
 
     ctx = ssl.create_default_context()
     last_timeout: Exception | None = None
-    for attempt in range(2):
+    attempts = max(1, retries + 1)
+    for attempt in range(attempts):
         try:
             if use_ssl:
                 conn_cls = smtplib.SMTP_SSL
-                conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
+                conn_kwargs = {"host": host, "port": port, "timeout": timeout, "context": ctx}
             else:
                 conn_cls = smtplib.SMTP
-                conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
+                conn_kwargs = {"host": host, "port": port, "timeout": timeout}
             with conn_cls(**conn_kwargs) as smtp:
                 smtp.ehlo()
                 if not use_ssl and use_tls:
@@ -149,11 +155,11 @@ def _smtp_send(
             return str(msg["Message-ID"] or "")[:100]
         except TimeoutError as exc:
             last_timeout = exc
-            if attempt == 0:
+            if attempt + 1 < attempts:
                 logger.warning("SMTP timeout (%s:%s), retrying once...", host, port)
                 time.sleep(1)
                 continue
-            logger.warning("SMTP timeout (%s:%s) after retry: %s", host, port, exc)
+            logger.warning("SMTP timeout (%s:%s): %s", host, port, exc)
             raise ResendError(_format_smtp_exception(exc, host, port)) from exc
         except smtplib.SMTPAuthenticationError as exc:
             err = _decode_smtp(exc.smtp_error) or str(exc)
@@ -243,11 +249,13 @@ def send_email(
                 return _smtp_send(smtp_cfg, msg, envelope_from, all_recipients)
 
             api_key = config.api_key()
+            plain_text = _html_to_text(wrapped_html)
             payload = {
                 "from": b["sender"],
                 "to": [cur_to],
                 "subject": cur_subject,
                 "html": wrapped_html,
+                **({"text": plain_text} if plain_text else {}),
             }
             if headers:
                 payload["headers"] = {k: v for k, v in headers.items() if k and v}
@@ -325,10 +333,10 @@ def check_smtp_connection(smtp_cfg: dict | None = None) -> dict:
     try:
         if use_ssl:
             conn_cls = smtplib.SMTP_SSL
-            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_CHECK_TIMEOUT, "context": ctx}
         else:
             conn_cls = smtplib.SMTP
-            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_CHECK_TIMEOUT}
         with conn_cls(**conn_kwargs) as smtp:
             smtp.ehlo()
             if not use_ssl and use_tls:

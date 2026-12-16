@@ -26,6 +26,7 @@ import {
   X
 } from 'lucide-react';
 import { EmailSendLog, EmailTemplate, Order } from '../../types';
+import { navigate } from '../../admin/router';
 import {
   EMAIL_VARIABLE_LABELS,
   EmailSettingsResponse,
@@ -74,6 +75,10 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
   }, [live]);
 
   const [viewSubTab, setViewSubTab] = useState<'editor' | 'logs' | 'settings'>('editor');
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  useEffect(() => {
+    if (viewSubTab === 'settings') setSettingsMounted(true);
+  }, [viewSubTab]);
   const [selectedId, setSelectedId] = useState('');
   const selected = templates.find((t) => t.id === selectedId) || templates[0];
   const [editName, setEditName] = useState('');
@@ -324,10 +329,19 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
       </div>
 
       {/* Sub-tabs */}
-      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center gap-1.5">
-        {tabButton('editor', <FileText className="w-4 h-4" />, `Mẫu email (${templates.length})`)}
-        {tabButton('logs', <Clock className="w-4 h-4" />, `Nhật ký gửi (${sendLogs.length})`)}
-        {tabButton('settings', <Settings className="w-4 h-4" />, 'Cấu hình gửi thư')}
+      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tabButton('editor', <FileText className="w-4 h-4" />, `Mẫu email hệ thống (${templates.length})`)}
+          {tabButton('logs', <Clock className="w-4 h-4" />, `Nhật ký gửi (${sendLogs.length})`)}
+          {tabButton('settings', <Settings className="w-4 h-4" />, 'Cấu hình gửi thư')}
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/content/campaigns')}
+          className="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-100 cursor-pointer"
+        >
+          <Sparkles className="w-4 h-4" /> Thư viện mẫu &amp; Chiến dịch Marketing →
+        </button>
       </div>
 
       {toast && (
@@ -346,7 +360,11 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
         </div>
       )}
 
-      {viewSubTab === 'settings' && <CMSEmailSettingsPanel />}
+      {settingsMounted && (
+        <div className={viewSubTab === 'settings' ? '' : 'hidden'}>
+          <CMSEmailSettingsPanel />
+        </div>
+      )}
 
       {/* ============================================================ templates */}
       {viewSubTab === 'editor' && (
