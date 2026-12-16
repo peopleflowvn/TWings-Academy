@@ -9,7 +9,7 @@ from django.utils.html import escape
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .campaigns import append_utm
+from .campaigns import append_utm, verify_click_signature
 from .models import CampaignClick, CampaignRecipient, EmailCampaign, MarketingContact
 
 
@@ -69,11 +69,14 @@ def unsubscribe_view(request, token: str):
 
 @require_GET
 def click_redirect_view(request, token: str):
-    """Record click, increment engagement score, attach UTM parameters, and redirect."""
+    """Verify HMAC signature (prevents open redirect), record click + UTM, and redirect."""
     target = (request.GET.get("u") or "").strip()
+    sig = (request.GET.get("sig") or "").strip()
     parsed = urlparse(target)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return HttpResponseBadRequest("Invalid destination URL")
+    if not verify_click_signature(token, target, sig):
+        return HttpResponseBadRequest("Invalid or expired tracking link")
 
     rec = CampaignRecipient.objects.select_related("contact", "campaign").filter(token=token).first()
     if rec is not None:

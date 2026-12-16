@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
 import time
@@ -50,9 +52,24 @@ def unsubscribe_url_for(token: str) -> str:
     return f"{base}/api/v1/public/marketing/unsubscribe/{token}/"
 
 
+def sign_click_url(token: str, target_url: str) -> str:
+    """HMAC-SHA256 signature binding a recipient token to a specific destination URL."""
+    key = settings.SECRET_KEY.encode("utf-8")
+    msg = f"mkt-click:{token}:{target_url}".encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()[:24]
+
+
+def verify_click_signature(token: str, target_url: str, sig: str) -> bool:
+    if not (token and target_url and sig):
+        return False
+    expected = sign_click_url(token, target_url)
+    return hmac.compare_digest(expected, sig)
+
+
 def click_url_for(token: str, target_url: str) -> str:
     base = email_config.site_url().rstrip("/")
-    return f"{base}/api/v1/public/marketing/c/{token}/?u={quote(target_url, safe='')}"
+    sig = sign_click_url(token, target_url)
+    return f"{base}/api/v1/public/marketing/c/{token}/?u={quote(target_url, safe='')}&sig={sig}"
 
 
 def resolve_audience(campaign: EmailCampaign):
@@ -382,6 +399,19 @@ def sync_webhook_event(email_log: EmailLog, event_type: str) -> None:
             last_opened_at=now,
             open_count=F("open_count") + 1,
             engagement_score=F("engagement_score") + 2,
+        )
+    elif event_type == "email.clicked":
+        first_click = rec.clicked_at is None
+        rec.clicked_at = rec.clicked_at or now
+        rec.status = "clicked"
+        rec.click_count = (rec.click_count or 0) + 1
+        rec.save(update_fields=["status", "clicked_at", "click_count", "updated_at"])
+        if first_click:
+            EmailCampaign.objects.filter(pk=rec.campaign_id).update(click_count=F("click_count") + 1)
+        MarketingContact.objects.filter(pk=rec.contact_id).update(
+            last_clicked_at=now,
+            click_count=F("click_count") + 1,
+            engagement_score=F("engagement_score") + 5,
         )
     elif event_type == "email.bounced":
         rec.status = "bounced"

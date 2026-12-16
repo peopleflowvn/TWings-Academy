@@ -71,14 +71,33 @@ const VisualEmailEditor: React.FC<{
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastHtmlRef = useRef<string>('');
 
+  const serializeIframe = useCallback(
+    (doc: Document) => {
+      const isFull = /<html\b/i.test(html);
+      let raw: string;
+      if (isFull) {
+        const clone = doc.documentElement.cloneNode(true) as HTMLElement;
+        const bodyEl = clone.querySelector('body');
+        if (bodyEl) {
+          bodyEl.removeAttribute('contenteditable');
+          if (bodyEl.style.outline === 'none') bodyEl.style.removeProperty('outline');
+        }
+        raw = `<!doctype html>\n${clone.outerHTML}`;
+      } else {
+        raw = doc.body.innerHTML;
+      }
+      return raw.split(window.location.origin).join('{{site_url}}');
+    },
+    [html]
+  );
+
   const syncFromIframe = useCallback(() => {
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    const isFull = /<html\b/i.test(html);
-    const out = isFull ? `<!doctype html>\n${doc.documentElement.outerHTML}` : doc.body.innerHTML;
+    const out = serializeIframe(doc);
     lastHtmlRef.current = out;
     onChange(out);
-  }, [html, onChange]);
+  }, [serializeIframe, onChange]);
 
   useEffect(() => {
     if (mode !== 'visual') return;
@@ -95,17 +114,14 @@ const VisualEmailEditor: React.FC<{
       doc.body.contentEditable = disabled ? 'false' : 'true';
       doc.body.style.outline = 'none';
       const handler = () => {
-        const raw = /<html\b/i.test(html)
-          ? `<!doctype html>\n${doc.documentElement.outerHTML}`
-          : doc.body.innerHTML;
-        const normalized = raw.split(window.location.origin).join('{{site_url}}');
+        const normalized = serializeIframe(doc);
         lastHtmlRef.current = normalized;
         onChange(normalized);
       };
       doc.body.addEventListener('input', handler);
       return () => doc.body?.removeEventListener('input', handler);
     }
-  }, [mode, html, disabled, onChange]);
+  }, [mode, html, disabled, onChange, serializeIframe]);
 
   const exec = (cmd: string, value?: string) => {
     if (disabled || mode !== 'visual') return;
@@ -933,6 +949,45 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                 />
               </div>
 
+              {/* Anti-Spam Pre-send Checklist */}
+              {(() => {
+                const subj = (active.subject || '').trim();
+                const plainLen = (active.htmlBody || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length;
+                const checks = [
+                  {
+                    ok: subj.length >= 10 && subj.length <= 95 && subj !== subj.toUpperCase(),
+                    label: 'Tiêu đề tự nhiên (10–95 ký tự, không viết HOA toàn bộ)'
+                  },
+                  {
+                    ok: Boolean((active.previewText || '').trim()),
+                    label: 'Có dòng tóm tắt (Preview text) hiển thị trên hộp thư'
+                  },
+                  {
+                    ok: active.estimatedRecipients > 0,
+                    label: `Đã chọn đối tượng nhận hợp lệ (${active.estimatedRecipients} người)`
+                  },
+                  {
+                    ok: plainLen >= 80,
+                    label: 'Đủ nội dung chữ (tỷ lệ chữ/ảnh tốt, tự kèm bản text/plain & link Hủy đăng ký 1-click)'
+                  }
+                ];
+                return (
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-1.5">
+                    <div className="font-bold text-[11px] text-slate-700 uppercase tracking-wider">
+                      Kiểm tra chống Spam trước khi gửi
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                      {checks.map((c) => (
+                        <div key={c.label} className={`flex items-start gap-1.5 ${c.ok ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {c.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
+                          <span>{c.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <div className="flex flex-wrap gap-2">
@@ -962,7 +1017,8 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                       onClick={handleSendNow}
                       className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
                     >
-                      <Send className="w-3.5 h-3.5" /> {sending ? 'Đang gửi…' : 'Gửi chiến dịch ngay'}
+                      <Send className="w-3.5 h-3.5" />{' '}
+                      {sending ? 'Đang gửi…' : active.status === 'paused' ? 'Tiếp tục gửi' : 'Gửi chiến dịch ngay'}
                     </button>
                   )}
                   {canSend && active.status === 'sending' && (

@@ -200,11 +200,27 @@ def test_campaign_send_click_tracking_utm_and_one_click_unsubscribe(
     assert "List-Unsubscribe" in payload["headers"]
     assert payload["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
 
-    # Click tracking redirects with UTM and bumps engagement_score
+    # Click tracking rejects unsigned/tampered links (prevents open redirect)
     rec = CampaignRecipient.objects.get(campaign_id=camp_id, contact=c_ok)
+    target_url = "https://twings.edu.vn/khoa-hoc/tin-dung-thuc-chien"
+    assert (
+        client.get(f"/api/v1/public/marketing/c/{rec.token}/", {"u": "https://evil.example"}).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            f"/api/v1/public/marketing/c/{rec.token}/",
+            {"u": target_url, "sig": "tampered"},
+        ).status_code
+        == 400
+    )
+
+    from apps.marketing.campaigns import sign_click_url
+
+    sig = sign_click_url(rec.token, target_url)
     click_res = client.get(
         f"/api/v1/public/marketing/c/{rec.token}/",
-        {"u": "https://twings.edu.vn/khoa-hoc/tin-dung-thuc-chien"},
+        {"u": target_url, "sig": sig},
     )
     assert click_res.status_code == 302
     loc = urlparse(click_res["Location"])

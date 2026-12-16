@@ -556,16 +556,34 @@ export const AudiencePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
               <button type="button" onClick={() => setShowImport(false)} className="cursor-pointer"><X className="w-5 h-5 text-slate-400" /></button>
             </div>
             <div className="space-y-3 text-xs">
-              <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-4 text-center">
+              <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-4 text-center space-y-2">
                 <input
                   type="file"
                   accept=".xlsx,.csv"
                   onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
                   className="text-xs"
                 />
-                <p className="text-[11px] text-slate-500 mt-1.5">
+                <p className="text-[11px] text-slate-500">
                   Hỗ trợ <code>.xlsx</code> và <code>.csv</code> (tối đa 5 MB). Tự động nhận diện các cột: Email, Họ tên, SĐT, Khu vực, Trường, Ngành, Công ty, Tag…
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const csv =
+                      '\uFEFFHọ và tên,Email,SĐT,Khu vực,Trường,Ngành,Công ty,Tag\n' +
+                      'Nguyễn Văn An,nguyenvanan@example.com,0912345678,Hà Nội,ĐH Kinh tế Quốc dân,Tài chính Ngân hàng,,sv-nam-4\n';
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'mau-import-data-tiem-nang-twings.csv';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                >
+                  ↓ Tải file mẫu (.csv chuẩn tiếng Việt cho Excel)
+                </button>
               </div>
 
               {importing && (
