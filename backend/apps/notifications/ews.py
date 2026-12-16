@@ -117,7 +117,17 @@ def _ntlm_type1() -> bytes:
 
 def _build_cbt_av_pair(der_cert: bytes) -> bytes:
     """RFC 5929 tls-server-end-point Channel Binding Token (AV_ID 0x000A) for Exchange EPA."""
-    cert_hash = hashlib.sha256(der_cert).digest()
+    hash_name = "sha256"
+    try:
+        from cryptography import x509
+
+        cert = x509.load_der_x509_certificate(der_cert)
+        sig_hash = cert.signature_hash_algorithm.name.lower() if cert.signature_hash_algorithm else ""
+        if sig_hash in ("sha384", "sha512"):
+            hash_name = sig_hash
+    except Exception:  # noqa: BLE001, S110
+        pass
+    cert_hash = hashlib.new(hash_name, der_cert).digest()
     app_data = b"tls-server-end-point:" + cert_hash
     cbt = struct.pack("<IIIII", 0, 0, 0, 0, len(app_data)) + app_data
     cbt_hash = hashlib.md5(cbt, usedforsecurity=False).digest()
@@ -223,16 +233,18 @@ class HttpNtlmV2Auth(AuthBase):
         if "NTLM" not in www_auth:
             return r
 
-        # Consume body and send Type 1 with empty body (required by IIS NTLM on POST)
+        # Consume body and send Type 1 with empty body (required by IIS NTLM on POST).
+        # Use stream=True so urllib3 keeps raw._connection alive for peer TLS cert extraction (EPA).
         _ = r.content
         r.close()
         prep1 = r.request.copy()
         prep1.body = None
         prep1.headers["Content-Length"] = "0"
         prep1.headers["Authorization"] = "NTLM " + base64.b64encode(_ntlm_type1()).decode("ascii")
-        resp1 = r.connection.send(prep1, **kwargs)
+        resp1 = r.connection.send(prep1, **{**kwargs, "stream": True})
 
         if resp1.status_code != 401:
+            _ = resp1.content
             return resp1
         challenge_hdr = resp1.headers.get("WWW-Authenticate", "")
         token_b64 = ""
@@ -242,6 +254,7 @@ class HttpNtlmV2Auth(AuthBase):
                 token_b64 = part[5:].strip()
                 break
         if not token_b64:
+            _ = resp1.content
             return resp1
 
         der_cert = _extract_peer_cert(resp1)

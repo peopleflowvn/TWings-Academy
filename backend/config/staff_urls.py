@@ -1,5 +1,6 @@
 """Authenticated staff (CMS) endpoints. Every view enforces RBAC permission codes."""
 
+from django.db import transaction
 from django.urls import include, path
 from rest_framework.routers import SimpleRouter
 
@@ -106,11 +107,19 @@ router.register("marketing/templates", MarketingTemplateViewSet, basename="staff
 router.register("marketing/campaigns", EmailCampaignViewSet, basename="staff-marketing-campaign")
 
 urlpatterns = [
-    path("emails/send/", SendEmailView.as_view(), name="staff-email-send"),
-    path("emails/test-send/", TestSendEmailView.as_view(), name="staff-email-test-send"),
+    path("emails/send/", transaction.non_atomic_requests(SendEmailView.as_view()), name="staff-email-send"),
+    path(
+        "emails/test-send/",
+        transaction.non_atomic_requests(TestSendEmailView.as_view()),
+        name="staff-email-test-send",
+    ),
     path("emails/preview/", PreviewEmailView.as_view(), name="staff-email-preview"),
     path("emails/settings/", EmailSettingsView.as_view(), name="staff-email-settings"),
-    path("emails/settings/check/", EmailConnectionCheckView.as_view(), name="staff-email-check"),
+    path(
+        "emails/settings/check/",
+        transaction.non_atomic_requests(EmailConnectionCheckView.as_view()),
+        name="staff-email-check",
+    ),
     path("emails/stats/", EmailStatsView.as_view(), name="staff-email-stats"),
     path("uploads/images/", ImageUploadView.as_view(), name="staff-image-upload"),
     path("uploads/images/import/", ImageImportView.as_view(), name="staff-image-import"),

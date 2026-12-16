@@ -79,6 +79,7 @@ class SendEmailSerializer(serializers.Serializer):
 class SendEmailView(APIView):
     """Staff-triggered email. The Resend key never leaves the server."""
 
+    non_atomic_view = True
     permission_classes = [require_perms("crm.edit_status")]
     throttle_scope = "email_send"
 
@@ -135,6 +136,7 @@ class TestSendEmailSerializer(serializers.Serializer):
 class TestSendEmailView(APIView):
     """Staff-triggered test email with sample context, immediate delivery, and [TEST] marker."""
 
+    non_atomic_view = True
     permission_classes = [ActionPermission]
     permission_map = {"post": ["crm.edit_status", "email.settings"]}
     throttle_scope = "email_send"
@@ -531,6 +533,7 @@ class EmailSettingsView(APIView):
 class EmailConnectionCheckView(APIView):
     """Is the Resend key valid, which sending domains exist, is the sender's domain verified."""
 
+    non_atomic_view = True
     permission_classes = [require_perms("email.settings")]
     throttle_scope = "email_send"
 
