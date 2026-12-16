@@ -35,7 +35,8 @@ case "$TASK" in
       curl -4 -s -m 5 https://ifconfig.me || true; echo
       echo "=== Backend container SMTP connectivity ==="
       cd /opt/twings && sudo docker compose exec -T backend python -c "
-import socket, smtplib, ssl, time
+import django, socket, smtplib, ssl, time
+django.setup()
 from apps.notifications import config as ec, resend
 
 print(\"Configured provider:\", ec.active_provider(), \"fallback:\", ec.fallback_enabled())
