@@ -177,10 +177,11 @@ def send_email(
     brand: str = "twings",
     kind: str = "learner",
     headers: dict[str, str] | None = None,
+    provider_override: str | None = None,
 ) -> str | None:
     """
-    Send via the active provider (Resend or SMTP) and return its message id, or None when no
-    credentials are configured (sandbox mode: the caller records the email as 'simulated').
+    Send via the active provider (Resend or SMTP, with optional automatic failover) and return its
+    message id, or None when no credentials are configured (sandbox mode: 'simulated').
     One message: `to` is a single person, `cc` / `bcc` are who else receives that same message.
     `attachments`: [{"filename": "lich-hoc.ics", "content": <bytes>, "content_type": "text/calendar"}].
     `brand`: "twings" (B2C) or "corporate" (B2B, TNTalent): sender, reply-to and e-mail frame.
@@ -188,84 +189,97 @@ def send_email(
     """
     from . import config
 
-    provider = config.active_provider()
-    if provider == "smtp":
-        smtp_cfg = config.smtp_settings()
-        if not (smtp_cfg["host"] and smtp_cfg["username"] and smtp_cfg["password"]):
-            return None
-    else:
-        api_key = config.api_key()
-        if not api_key:
-            return None
-
-    b = config.effective(brand)
-    cc, bcc = list(cc or []), list(bcc or [])
-    if b["redirect_to"] and kind != "sensitive":
-        # Test mode: nobody but the test mailbox receives anything.
-        others = ", ".join([to, *cc, *bcc])
-        subject = f"[THỬ NGHIỆM → {others}] {subject}"[:300]
-        to, cc, bcc = b["redirect_to"], [], []
-    elif b["bcc_archive"] and kind == "learner" and b["bcc_archive"] not in (to, *cc, *bcc):
-        bcc.append(b["bcc_archive"])
+    order = config.delivery_order(provider_override)
+    ready_providers = [p for p in order if config.is_provider_ready(p)]
+    if not ready_providers:
+        return None
 
     wrapped_html = wrap(html, brand, signature=kind != "internal")
-    effective_reply_to = reply_to or b["reply_to"]
+    errors: list[str] = []
 
-    if provider == "smtp":
-        envelope_from = parseaddr(b["sender"])[1] or (
-            smtp_cfg["username"] if "@" in smtp_cfg["username"] else ""
-        )
-        all_recipients = [to, *cc, *bcc]
-        msg, _ = _build_smtp_message(
-            from_email=b["sender"],
-            to=to,
-            subject=subject,
-            html=wrapped_html,
-            cc=cc,
-            reply_to=effective_reply_to,
-            attachments=attachments,
-            envelope_from=envelope_from,
-            headers=headers,
-        )
-        return _smtp_send(smtp_cfg, msg, envelope_from, all_recipients)
+    for provider in ready_providers:
+        b = config.effective(brand, provider=provider)
+        cur_to, cur_cc, cur_bcc = to, list(cc or []), list(bcc or [])
+        cur_subject = subject
+        if b["redirect_to"] and kind != "sensitive":
+            # Test mode: nobody but the test mailbox receives anything.
+            others = ", ".join([cur_to, *cur_cc, *cur_bcc])
+            cur_subject = f"[THỬ NGHIỆM → {others}] {cur_subject}"[:300]
+            cur_to, cur_cc, cur_bcc = b["redirect_to"], [], []
+        elif b["bcc_archive"] and kind == "learner" and b["bcc_archive"] not in (cur_to, *cur_cc, *cur_bcc):
+            cur_bcc.append(b["bcc_archive"])
 
-    payload = {
-        "from": b["sender"],
-        "to": [to],
-        "subject": subject,
-        "html": wrapped_html,
-    }
-    if headers:
-        payload["headers"] = {k: v for k, v in headers.items() if k and v}
-    if cc:
-        payload["cc"] = cc
-    if bcc:
-        payload["bcc"] = bcc
-    if effective_reply_to:
-        payload["reply_to"] = effective_reply_to
-    if attachments:
-        payload["attachments"] = [
-            {
-                "filename": a["filename"],
-                "content": base64.b64encode(a["content"]).decode(),
-                **({"content_type": a["content_type"]} if a.get("content_type") else {}),
+        effective_reply_to = reply_to or b["reply_to"]
+
+        try:
+            if provider == "smtp":
+                smtp_cfg = config.smtp_settings()
+                envelope_from = parseaddr(b["sender"])[1] or (
+                    smtp_cfg["username"] if "@" in smtp_cfg["username"] else ""
+                )
+                all_recipients = [cur_to, *cur_cc, *cur_bcc]
+                msg, _ = _build_smtp_message(
+                    from_email=b["sender"],
+                    to=cur_to,
+                    subject=cur_subject,
+                    html=wrapped_html,
+                    cc=cur_cc,
+                    reply_to=effective_reply_to,
+                    attachments=attachments,
+                    envelope_from=envelope_from,
+                    headers=headers,
+                )
+                return _smtp_send(smtp_cfg, msg, envelope_from, all_recipients)
+
+            api_key = config.api_key()
+            payload = {
+                "from": b["sender"],
+                "to": [cur_to],
+                "subject": cur_subject,
+                "html": wrapped_html,
             }
-            for a in attachments
-        ]
-    try:
-        response = requests.post(
-            RESEND_API_URL,
-            json=payload,
-            headers={"Authorization": f"Bearer {api_key}", "Idempotency-Key": idempotency_key},
-            timeout=10,
-        )
-    except requests.RequestException as exc:
-        raise ResendError("Không kết nối được Resend") from exc
-    if response.status_code >= 400:
-        # Never log the request (it carries the key); the response body is safe to keep.
-        logger.warning("Resend rejected email: %s %s", response.status_code, response.text[:300])
-        raise ResendError(_message(response) or f"Resend trả lỗi {response.status_code}")
-    return response.json().get("id")
+            if headers:
+                payload["headers"] = {k: v for k, v in headers.items() if k and v}
+            if cur_cc:
+                payload["cc"] = cur_cc
+            if cur_bcc:
+                payload["bcc"] = cur_bcc
+            if effective_reply_to:
+                payload["reply_to"] = effective_reply_to
+            if attachments:
+                payload["attachments"] = [
+                    {
+                        "filename": a["filename"],
+                        "content": base64.b64encode(a["content"]).decode(),
+                        **({"content_type": a["content_type"]} if a.get("content_type") else {}),
+                    }
+                    for a in attachments
+                ]
+            try:
+                response = requests.post(
+                    RESEND_API_URL,
+                    json=payload,
+                    headers={"Authorization": f"Bearer {api_key}", "Idempotency-Key": idempotency_key},
+                    timeout=10,
+                )
+            except requests.RequestException as exc:
+                raise ResendError("Không kết nối được Resend") from exc
+            if response.status_code >= 400:
+                # Never log the request (it carries the key); the response body is safe to keep.
+                logger.warning("Resend rejected email: %s %s", response.status_code, response.text[:300])
+                raise ResendError(_message(response) or f"Resend trả lỗi {response.status_code}")
+            return response.json().get("id")
+        except ResendError as exc:
+            errors.append(f"{provider.upper()}: {exc}")
+            if len(ready_providers) > 1 and provider != ready_providers[-1]:
+                logger.warning(
+                    "Email primary channel %s failed (%s); falling back to next channel", provider, exc
+                )
+                continue
+            if len(errors) > 1:
+                raise ResendError(" | ".join(errors)) from exc
+            raise
+    return None
 
 
 def _message(response) -> str:
@@ -330,15 +344,20 @@ def check_smtp_connection(smtp_cfg: dict | None = None) -> dict:
         }
 
 
-def check_connection(api_key: str | None = None) -> dict:
+def check_connection(api_key: str | None = None, provider: str | None = None) -> dict:
     """
-    Verify the active provider connection.
+    Verify the requested (or active) provider connection.
     For SMTP: connect, negotiate TLS/SSL, and authenticate.
     For Resend: check if the key is valid and list sending domains (status, region).
     """
     from . import config
 
-    if api_key is None and config.active_provider() == "smtp":
+    target = (
+        provider
+        if provider in config.PROVIDERS
+        else ("resend" if api_key is not None else config.active_provider())
+    )
+    if target == "smtp":
         return check_smtp_connection()
 
     key = api_key if api_key is not None else config.api_key()

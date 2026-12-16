@@ -19,6 +19,7 @@ import {
 import { linkProps } from '../../admin/router';
 import {
   EmailConnectionCheck,
+  EmailProvider,
   EmailSettings,
   EmailSettingsResponse,
   EmailStats,
@@ -26,7 +27,8 @@ import {
   loadEmailSettings,
   loadEmailStats,
   previewEmail,
-  saveEmailSettings
+  saveEmailSettings,
+  testSendEmailWithBackend
 } from '../../utils/resendEmail';
 import { ImageUploadField } from './ImageUploadField';
 import { SandboxedHtmlPreview } from './SandboxedHtmlPreview';
@@ -59,6 +61,11 @@ export const CMSEmailSettingsPanel: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<EmailConnectionCheck | null>(null);
+  const [configTab, setConfigTab] = useState<EmailProvider>('resend');
+  const [testTo, setTestTo] = useState('');
+  const [testProvider, setTestProvider] = useState<'auto' | EmailProvider>('auto');
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   const [stats, setStats] = useState<EmailStats | null>(null);
   const [previewBrand, setPreviewBrand] = useState<Brand>('twings');
   const [previewHtml, setPreviewHtml] = useState('');
@@ -67,6 +74,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
   const apply = (res: EmailSettingsResponse) => {
     setData(res);
     setForm(res.settings);
+    setConfigTab(res.settings.provider || 'resend');
   };
 
   useEffect(() => {
@@ -137,14 +145,41 @@ export const CMSEmailSettingsPanel: React.FC = () => {
     }
   };
 
-  const runCheck = async () => {
+  const runCheck = async (targetProvider?: EmailProvider) => {
     setChecking(true);
     try {
-      setCheck(await checkEmailConnection());
+      setCheck(await checkEmailConnection(targetProvider));
     } catch (err) {
       setCheck({ ok: false, detail: err instanceof Error ? err.message : 'Không kiểm tra được' });
     } finally {
       setChecking(false);
+    }
+  };
+
+  const runTestSend = async () => {
+    if (!testTo.trim()) return;
+    setTestSending(true);
+    setTestResult(null);
+    try {
+      const res = await testSendEmailWithBackend({ to: testTo.trim(), provider: testProvider });
+      if (!res.success) {
+        setTestResult({ tone: 'error', text: res.error || 'Gửi email thử thất bại.' });
+      } else if (res.status === 'simulated') {
+        setTestResult({
+          tone: 'warn',
+          text: 'Chế độ mô phỏng: kênh được chọn chưa cấu hình đủ thông tin đăng nhập (chưa gửi thật).'
+        });
+      } else {
+        const ch = res.provider === 'smtp' ? 'SMTP' : 'Resend';
+        setTestResult({
+          tone: 'ok',
+          text: `Đã gửi email thử thành công tới ${testTo.trim()} qua ${ch}${res.messageId ? ` (ID: ${res.messageId})` : ''}.`
+        });
+      }
+    } catch (err) {
+      setTestResult({ tone: 'error', text: err instanceof Error ? err.message : 'Gửi email thử thất bại.' });
+    } finally {
+      setTestSending(false);
     }
   };
 
@@ -243,45 +278,117 @@ export const CMSEmailSettingsPanel: React.FC = () => {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-7 space-y-5">
-          {/* 1. Provider (Resend / SMTP) */}
+          {/* 1. Provider (Resend / SMTP) + Priority & Failover */}
           <div className={card}>
-            {title(<PlugZap className="w-4 h-4 text-indigo-600" />, '1. Kênh gửi email (Resend / SMTP)')}
-            <div className="grid grid-cols-2 gap-2">
+            {title(<PlugZap className="w-4 h-4 text-indigo-600" />, '1. Kênh gửi email, ưu tiên & dự phòng')}
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-slate-600">Chọn kênh ưu tiên mặc định:</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    set('provider', 'resend');
+                    setConfigTab('resend');
+                    setCheck(null);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
+                    form.provider !== 'smtp'
+                      ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs">
+                      {form.provider !== 'smtp' ? '★ ' : ''}Resend API
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        data.providersReady?.resend ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {data.providersReady?.resend ? 'Sẵn sàng' : 'Chưa cấu hình'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">Theo dõi đã nhận / đã mở qua webhook</div>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    set('provider', 'smtp');
+                    setConfigTab('smtp');
+                    setCheck(null);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
+                    form.provider === 'smtp'
+                      ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs">
+                      {form.provider === 'smtp' ? '★ ' : ''}SMTP (Microsoft Exchange)
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        data.providersReady?.smtp ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {data.providersReady?.smtp ? 'Sẵn sàng' : 'Chưa cấu hình'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">Gửi trực tiếp qua hộp thư Exchange (email.tnginter.com)</div>
+                </button>
+              </div>
+              <label className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={Boolean(form.fallbackEnabled)}
+                  disabled={!canEdit}
+                  onChange={(e) => set('fallbackEnabled', e.target.checked)}
+                />
+                <span>
+                  <strong>Tự động chuyển sang kênh dự phòng (Failover):</strong> nếu kênh ưu tiên ({form.provider === 'smtp' ? 'SMTP' : 'Resend'}) gặp lỗi hoặc hết hạn mức, hệ thống tự thử gửi tiếp bằng kênh còn lại ({form.provider === 'smtp' ? 'Resend' : 'SMTP'}).
+                </span>
+              </label>
+            </div>
+
+            {/* Sub-tabs to configure BOTH Resend and SMTP independently */}
+            <div className="flex items-center gap-1 border-b border-slate-200 pt-1">
               <button
                 type="button"
-                disabled={!canEdit}
                 onClick={() => {
-                  set('provider', 'resend');
+                  setConfigTab('resend');
                   setCheck(null);
                 }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
-                  form.provider !== 'smtp'
-                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                className={`px-3 py-1.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+                  configTab === 'resend'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <div className="font-bold text-xs">Resend API</div>
-                <div className="text-[11px] opacity-80 mt-0.5">Theo dõi đã nhận / đã mở qua webhook</div>
+                Cấu hình Resend
               </button>
               <button
                 type="button"
-                disabled={!canEdit}
                 onClick={() => {
-                  set('provider', 'smtp');
+                  setConfigTab('smtp');
                   setCheck(null);
                 }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
-                  form.provider === 'smtp'
-                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                className={`px-3 py-1.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+                  configTab === 'smtp'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                <div className="font-bold text-xs">SMTP (Microsoft Exchange)</div>
-                <div className="text-[11px] opacity-80 mt-0.5">Gửi trực tiếp qua hộp thư Exchange (email.tnginter.com)</div>
+                Cấu hình SMTP (Exchange)
               </button>
             </div>
 
-            {form.provider === 'smtp' ? (
+            {configTab === 'smtp' ? (
               <div className="space-y-4">
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600">
                   <strong>Microsoft Exchange:</strong> máy chủ <code className="font-mono">email.tnginter.com</code>, cổng{' '}
@@ -361,7 +468,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
-                      onClick={runCheck}
+                      onClick={() => runCheck('smtp')}
                       disabled={checking}
                       className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
                     >
@@ -418,7 +525,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                   <div className="space-y-2">
                     <button
                       type="button"
-                      onClick={runCheck}
+                      onClick={() => runCheck('resend')}
                       disabled={checking}
                       className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
                     >
@@ -466,6 +573,63 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                   </div>
                 )}
               </>
+            )}
+
+            {/* Quick Test Email Sender */}
+            {canEdit && (
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <div className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
+                  <Send className="w-3.5 h-3.5 text-emerald-600" /> Gửi email kiểm tra thực tế (Test Send)
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Gửi ngay 1 email thử (dùng cấu hình đã lưu) để kiểm tra hộp thư đến, chữ ký và kênh gửi.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="email"
+                    value={testTo}
+                    onChange={(e) => setTestTo(e.target.value)}
+                    placeholder="Nhập email nhận thư thử (VD: ban@tnginter.com)"
+                    className={`${input} sm:col-span-6`}
+                  />
+                  <select
+                    value={testProvider}
+                    onChange={(e) => setTestProvider(e.target.value as 'auto' | EmailProvider)}
+                    className={`${input} sm:col-span-3`}
+                  >
+                    <option value="auto">Theo kênh ưu tiên</option>
+                    <option value="smtp">Chỉ thử SMTP</option>
+                    <option value="resend">Chỉ thử Resend</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={runTestSend}
+                    disabled={testSending || !testTo.trim()}
+                    className="sm:col-span-3 px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {testSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    Gửi thử
+                  </button>
+                </div>
+                {testResult && (
+                  <div
+                    className={`rounded-xl border p-2.5 text-[11px] font-semibold flex items-center gap-2 ${
+                      testResult.tone === 'ok'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : testResult.tone === 'warn'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : 'border-red-200 bg-red-50 text-red-800'
+                    }`}
+                  >
+                    {testResult.tone === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{testResult.text}</span>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -255,3 +255,85 @@ def test_check_connection_endpoint_for_smtp(staff_client, monkeypatch):
         "user": "training@twings.edu.vn",
         "password": "super-secret-exchange-password",
     }
+
+
+def test_smtp_failover_to_resend_when_enabled(settings, monkeypatch):
+    settings.RESEND_API_KEY = "re_backup_key_123456"
+    config.save(
+        {
+            "provider": "smtp",
+            "fallback_enabled": True,
+            "smtp_host": "email.tnginter.com",
+            "smtp_username": "training@twings.edu.vn",
+        },
+        secrets={"smtp_password": "secret"},
+    )
+
+    def fail_smtp(*args, **kwargs):
+        raise resend.ResendError("SMTP 432 rate limit")
+
+    sent_resend = []
+
+    class Ok:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"id": "resend_backup_1"}
+
+    monkeypatch.setattr(resend, "_smtp_send", fail_smtp)
+    monkeypatch.setattr(resend.requests, "post", lambda url, json, **kw: sent_resend.append(json) or Ok())
+
+    log = send_logged(to="hocvien@example.com", subject="Failover test", html="<p>Hi</p>", sync=True)
+    assert log.status == "sent"
+    assert log.resend_message_id == "resend_backup_1"
+    assert len(sent_resend) == 1
+
+    # When fallback_enabled=False, failure must raise without calling Resend
+    config.save({"fallback_enabled": False})
+    with pytest.raises(resend.ResendError, match="432"):
+        send_logged(to="hocvien@example.com", subject="No failover", html="<p>Hi</p>", sync=True)
+
+
+def test_quick_test_send_endpoint_supports_provider_override(staff_client, settings, monkeypatch):
+    settings.RESEND_API_KEY = "re_test_key_9999"
+    _configure_smtp()
+
+    smtp_called = []
+    monkeypatch.setattr(
+        resend, "_smtp_send", lambda *args, **kwargs: smtp_called.append(True) or "<test-smtp@twings.edu.vn>"
+    )
+    resend_called = []
+
+    class Ok:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"id": "test-resend-1"}
+
+    monkeypatch.setattr(resend.requests, "post", lambda url, json, **kw: resend_called.append(json) or Ok())
+
+    admin = staff_client(Role.SUPER_ADMIN)
+    settings_res = admin.get("/api/v1/staff/emails/settings/").json()
+    assert settings_res["providersReady"] == {"resend": True, "smtp": True}
+
+    res_resend = admin.post(
+        "/api/v1/staff/emails/test-send/",
+        {"to": "admin@tnginter.com", "provider": "resend"},
+        format="json",
+    )
+    assert res_resend.status_code == 200, res_resend.content
+    assert res_resend.json()["status"] == "sent"
+    assert res_resend.json()["provider"] == "resend"
+    assert len(resend_called) == 1 and len(smtp_called) == 0
+
+    res_smtp = admin.post(
+        "/api/v1/staff/emails/test-send/",
+        {"to": "admin@tnginter.com", "provider": "smtp"},
+        format="json",
+    )
+    assert res_smtp.status_code == 200, res_smtp.content
+    assert res_smtp.json()["status"] == "sent"
+    assert res_smtp.json()["provider"] == "smtp"
+    assert len(smtp_called) == 1

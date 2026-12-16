@@ -15,6 +15,7 @@ export type EmailProvider = 'resend' | 'smtp';
 
 export interface EmailSettings {
   provider: EmailProvider;
+  fallbackEnabled: boolean;
   smtpHost: string;
   smtpPort: number;
   smtpUsername: string;
@@ -53,6 +54,8 @@ export interface EmailBrandEffective {
 export interface EmailSettingsResponse {
   canEdit: boolean;
   provider: EmailProvider;
+  fallbackEnabled: boolean;
+  providersReady: { resend: boolean; smtp: boolean };
   settings: EmailSettings;
   defaults: EmailSettings;
   secrets: {
@@ -105,7 +108,8 @@ export const saveEmailSettings = (body: {
   smtpPassword?: string;
 }) => api.put<EmailSettingsResponse>('/staff/emails/settings/', body);
 
-export const checkEmailConnection = () => api.post<EmailConnectionCheck>('/staff/emails/settings/check/', {});
+export const checkEmailConnection = (provider?: EmailProvider) =>
+  api.post<EmailConnectionCheck>('/staff/emails/settings/check/', provider ? { provider } : {});
 
 export const loadEmailStats = (days = 30) => api.get<EmailStats>(`/staff/emails/stats/?days=${days}`);
 
@@ -333,27 +337,32 @@ export async function testSendEmailWithBackend(params: {
   subject?: string;
   body?: string;
   brand?: string;
+  provider?: 'auto' | EmailProvider;
   variables?: Record<string, string | number>;
-}): Promise<{ success: boolean; messageId: string; status: ResendEmailStatus; error?: string }> {
+}): Promise<{ success: boolean; messageId: string; status: ResendEmailStatus; provider?: string; error?: string }> {
   if (!isBackendEnabled()) {
     return { success: false, messageId: '', status: 'failed', error: 'Chưa kết nối máy chủ TWings.' };
   }
   try {
-    const data = await api.post<{ id: string; status: ResendEmailStatus; resendMessageId?: string | null }>(
-      '/staff/emails/test-send/',
-      {
-        to: params.to,
-        templateCode: params.code || '',
-        subject: params.subject || '',
-        html: params.body || '',
-        brand: params.brand || 'twings',
-        variables: params.variables || {}
-      }
-    );
+    const data = await api.post<{
+      id: string;
+      status: ResendEmailStatus;
+      resendMessageId?: string | null;
+      provider?: string;
+    }>('/staff/emails/test-send/', {
+      to: params.to,
+      templateCode: params.code || '',
+      subject: params.subject || '',
+      html: params.body || '',
+      brand: params.brand || 'twings',
+      provider: params.provider || 'auto',
+      variables: params.variables || {}
+    });
     return {
       success: data.status === 'sent' || data.status === 'simulated',
       messageId: data.resendMessageId || data.id,
-      status: data.status
+      status: data.status,
+      provider: data.provider
     };
   } catch (err) {
     return {

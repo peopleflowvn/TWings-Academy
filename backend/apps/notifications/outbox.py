@@ -25,6 +25,7 @@ def send_logged(
     sync: bool | None = None,
     kind: str = "learner",
     idempotency_key: str = "",
+    provider_override: str | None = None,
 ) -> EmailLog:
     """
     `kind`: see resend.send_email ("internal" = staff notice: no signature, no archive copy); such
@@ -72,6 +73,7 @@ def send_logged(
             attachments=attachments,
             brand=brand,
             kind=kind,
+            provider_override=provider_override,
         )
     except ResendError as exc:
         log.status, log.error_message = "failed", str(exc)[:500]

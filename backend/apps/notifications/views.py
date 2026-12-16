@@ -127,12 +127,14 @@ class TestSendEmailSerializer(serializers.Serializer):
     html = serializers.CharField(max_length=200_000, required=False, allow_blank=True)
     variables = serializers.DictField(required=False, default=dict)
     brand = serializers.CharField(max_length=20, default="twings")
+    provider = serializers.ChoiceField(choices=["auto", "resend", "smtp"], default="auto", required=False)
 
 
 class TestSendEmailView(APIView):
     """Staff-triggered test email with sample context, immediate delivery, and [TEST] marker."""
 
-    permission_classes = [require_perms("crm.edit_status")]
+    permission_classes = [ActionPermission]
+    permission_map = {"post": ["crm.edit_status", "email.settings"]}
     throttle_scope = "email_send"
 
     def post(self, request):
@@ -144,14 +146,33 @@ class TestSendEmailView(APIView):
         raw_html = data.get("html", "")
         variables = data.get("variables") or {}
         brand = _brand_of(template_code, data.get("brand"))
+        provider_req = data.get("provider") or "auto"
+        provider_override = None if provider_req == "auto" else provider_req
 
         from .engine import interpolate, render_template
 
         if template_code and not (raw_subject and raw_html):
             subj, body = render_template(template_code, variables, raw_subject, raw_html, brand=brand)
-        else:
+        elif raw_subject or raw_html:
             context = {**global_context(brand), **variables}
-            subj, body = interpolate(raw_subject, context), interpolate(raw_html, context)
+            subj, body = (
+                interpolate(raw_subject or "Kiểm tra gửi email", context),
+                interpolate(raw_html, context),
+            )
+        else:
+            channel_label = (
+                "SMTP (Microsoft Exchange)"
+                if (provider_override or email_config.active_provider()) == "smtp"
+                else "Resend API"
+            )
+            now_str = timezone.localtime(timezone.now()).strftime("%H:%M:%S %d/%m/%Y")
+            subj = f"Kiểm tra cấu hình gửi email ({channel_label})"
+            body = (
+                f"<p>Xin chào,</p>"
+                f"<p>Đây là email kiểm tra gửi từ hệ thống <strong>TWings Academy</strong> lúc "
+                f"<strong>{now_str}</strong> qua kênh <strong>{channel_label}</strong>.</p>"
+                f"<p>Nếu bạn nhận được thư này, cấu hình gửi email đã hoạt động bình thường.</p>"
+            )
 
         test_subject = f"[TEST] {subj}" if not subj.startswith("[TEST]") else subj
 
@@ -168,6 +189,7 @@ class TestSendEmailView(APIView):
                 brand=brand,
                 sync=True,
                 kind="internal" if _is_internal(template_code) else "learner",
+                provider_override=provider_override,
             )
         except ResendError as exc:
             return Response({"detail": f"Gửi email thử nghiệm thất bại: {exc}"}, status=502)
@@ -178,6 +200,7 @@ class TestSendEmailView(APIView):
                 "status": log.status,
                 "resend_message_id": log.resend_message_id,
                 "subject": test_subject,
+                "provider": provider_override or email_config.active_provider(),
             },
             status=200,
         )
@@ -426,6 +449,11 @@ class EmailSettingsView(APIView):
                 "defaults": email_config.DEFAULTS,
                 "secrets": email_config.secret_status() if can_edit else {},
                 "provider": email_config.active_provider(),
+                "fallback_enabled": email_config.fallback_enabled(),
+                "providers_ready": {
+                    "resend": email_config.is_provider_ready("resend"),
+                    "smtp": email_config.is_provider_ready("smtp"),
+                },
                 "live": email_config.is_live(),
                 "webhook_configured": bool(email_config.webhook_secret()),
                 "webhook_url": f"{email_config.site_url()}/api/v1/webhooks/resend/",
@@ -505,7 +533,10 @@ class EmailConnectionCheckView(APIView):
     def post(self, request):
         from .resend import check_connection
 
-        result = check_connection()
+        requested_provider = request.data.get("provider")
+        result = check_connection(
+            provider=requested_provider if requested_provider in ("resend", "smtp") else None
+        )
         if result.get("provider") == "smtp":
             return Response(result)
         senders = {

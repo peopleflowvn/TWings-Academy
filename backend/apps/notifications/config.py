@@ -22,9 +22,10 @@ PROVIDERS = ("resend", "smtp")
 SECRET_FIELDS = ("api_key", "webhook_secret", "smtp_password")
 
 DEFAULTS: dict = {
-    # Provider: "resend" (default) or "smtp" (Office 365 / Exchange / custom SMTP)
+    # Provider: "resend" (default) or "smtp" (Microsoft Exchange / custom SMTP)
     "provider": "resend",
-    "smtp_host": "",  # empty: settings.SMTP_HOST (or smtp.office365.com)
+    "fallback_enabled": False,  # auto-failover to the secondary channel when primary fails
+    "smtp_host": "",  # empty: settings.SMTP_HOST
     "smtp_port": 587,
     "smtp_username": "",  # empty: settings.SMTP_USERNAME
     "smtp_use_tls": True,
@@ -64,7 +65,7 @@ EMAIL_FIELDS = (
     "redirect_to",
 )
 URL_FIELDS = ("logo_url", "corporate_logo_url")
-BOOL_FIELDS = ("show_hotline", "show_address", "smtp_use_tls", "smtp_use_ssl")
+BOOL_FIELDS = ("show_hotline", "show_address", "smtp_use_tls", "smtp_use_ssl", "fallback_enabled")
 INT_FIELDS = ("smtp_port",)
 EMAIL_RE = re.compile(r"^[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+$")
 PHONE_RE = re.compile(r"\+?\d[\d .\-]{6,}\d")
@@ -203,6 +204,10 @@ def active_provider() -> str:
     return val if val in PROVIDERS else "resend"
 
 
+def fallback_enabled() -> bool:
+    return bool(stored().get("fallback_enabled", False))
+
+
 def smtp_settings() -> dict:
     """Effective SMTP connection parameters (SiteConfig overrides .env)."""
     cfg = stored()
@@ -222,12 +227,27 @@ def smtp_settings() -> dict:
     }
 
 
-def is_live() -> bool:
-    """True when the active provider has the credentials needed to send real e-mail."""
-    if active_provider() == "smtp":
+def is_provider_ready(provider: str) -> bool:
+    if provider == "smtp":
         s = smtp_settings()
         return bool(s["host"] and s["username"] and s["password"])
-    return bool(api_key())
+    if provider == "resend":
+        return bool(api_key())
+    return False
+
+
+def delivery_order(provider_override: str | None = None) -> list[str]:
+    """Ordered list of providers to try (primary, and secondary if fallback_enabled)."""
+    if provider_override in PROVIDERS:
+        return [provider_override]
+    primary = active_provider()
+    secondary = "smtp" if primary == "resend" else "resend"
+    return [primary, secondary] if fallback_enabled() else [primary]
+
+
+def is_live() -> bool:
+    """True when at least one enabled provider in delivery_order has credentials."""
+    return any(is_provider_ready(p) for p in delivery_order())
 
 
 def secret_status() -> dict:
@@ -271,13 +291,14 @@ def site_url() -> str:
     return base_url()
 
 
-def effective(brand: str = "twings") -> dict:
+def effective(brand: str = "twings", provider: str | None = None) -> dict:
     """Everything the frame and the sending need for one brand, fallbacks applied."""
     from apps.lms.emails import account_url, learn_url
 
     cfg, seo = stored(), _site_seo()
     corporate = brand == "corporate"
-    smtp_user = smtp_settings()["username"] if active_provider() == "smtp" else ""
+    use_provider = provider if provider in PROVIDERS else active_provider()
+    smtp_user = smtp_settings()["username"] if use_provider == "smtp" else ""
     smtp_email = smtp_user if EMAIL_RE.match(smtp_user) else ""
     twings_address = cfg["from_address"] or smtp_email or _env_address(settings.RESEND_FROM_EMAIL)
     hotline = str(seo.get("hotline") or "").strip()
