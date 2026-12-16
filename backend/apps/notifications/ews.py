@@ -115,7 +115,28 @@ def _ntlm_type1() -> bytes:
     return b"NTLMSSP\x00" + struct.pack("<II", 1, flags) + b"\x00" * 16
 
 
-def _ntlm_type3(type2: bytes, domain: str, user: str, password: str) -> bytes:
+def _build_cbt_av_pair(der_cert: bytes) -> bytes:
+    """RFC 5929 tls-server-end-point Channel Binding Token (AV_ID 0x000A) for Exchange EPA."""
+    cert_hash = hashlib.sha256(der_cert).digest()
+    app_data = b"tls-server-end-point:" + cert_hash
+    cbt = struct.pack("<IIIII", 0, 0, 0, 0, len(app_data)) + app_data
+    cbt_hash = hashlib.md5(cbt, usedforsecurity=False).digest()
+    return struct.pack("<HH", 0x000A, len(cbt_hash)) + cbt_hash
+
+
+def _inject_cbt(target_info: bytes, der_cert: bytes | None) -> bytes:
+    if not der_cert:
+        return target_info
+    cbt_pair = _build_cbt_av_pair(der_cert)
+    # Strip trailing MsvAvEOL (0x0000, len 0) if present, append CBT, then re-append MsvAvEOL.
+    if target_info.endswith(b"\x00\x00\x00\x00"):
+        return target_info[:-4] + cbt_pair + b"\x00\x00\x00\x00"
+    return target_info + cbt_pair + b"\x00\x00\x00\x00"
+
+
+def _ntlm_type3(
+    type2: bytes, domain: str, user: str, password: str, *, der_cert: bytes | None = None
+) -> bytes:
     if len(type2) < 32 or not type2.startswith(b"NTLMSSP\x00"):
         raise ValueError("Invalid NTLM Type 2 challenge")
     server_challenge = type2[24:32]
@@ -126,6 +147,8 @@ def _ntlm_type3(type2: bytes, domain: str, user: str, password: str) -> bytes:
         ti_len, _ti_max, ti_off = struct.unpack("<HHI", type2[40:48])
         if ti_len and ti_off + ti_len <= len(type2):
             target_info = type2[ti_off : ti_off + ti_len]
+
+    target_info = _inject_cbt(target_info, der_cert)
 
     nt_hash = _md4(password.encode("utf-16-le"))
     ntowfv2 = _hmac_md5(nt_hash, (user.upper() + domain).encode("utf-16-le"))
@@ -151,7 +174,8 @@ def _ntlm_type3(type2: bytes, domain: str, user: str, password: str) -> bytes:
     workstation_b = b""
     session_key_b = b""
 
-    offset = 72
+    # Standard 64-byte Type 3 header (without NTLMSSP_NEGOTIATE_VERSION)
+    offset = 64
     parts = [
         lm_response,
         nt_response,
@@ -166,18 +190,22 @@ def _ntlm_type3(type2: bytes, domain: str, user: str, password: str) -> bytes:
         offset += len(p)
 
     flags = 0xA2088205
-    header = (
-        b"NTLMSSP\x00"
-        + struct.pack("<I", 3)
-        + b"".join(sec_bufs)
-        + struct.pack("<I", flags)
-        + b"\x00" * 8  # Version placeholder (8 bytes -> total header = 72 bytes)
-    )
+    header = b"NTLMSSP\x00" + struct.pack("<I", 3) + b"".join(sec_bufs) + struct.pack("<I", flags)
     return header + b"".join(parts)
 
 
+def _extract_peer_cert(response) -> bytes | None:
+    try:
+        sock = response.raw._connection.sock  # noqa: SLF001
+        if sock is not None and hasattr(sock, "getpeercert"):
+            return sock.getpeercert(binary_form=True)
+    except Exception:  # noqa: BLE001, S110
+        pass
+    return None
+
+
 class HttpNtlmV2Auth(AuthBase):
-    """Requests AuthBase performing HTTP NTLMv2 handshake on a keep-alive connection."""
+    """Requests AuthBase performing HTTP NTLMv2 + TLS Channel Binding handshake."""
 
     def __init__(self, username: str, password: str):
         self.domain, self.user = _split_domain_user(username)
@@ -195,10 +223,12 @@ class HttpNtlmV2Auth(AuthBase):
         if "NTLM" not in www_auth:
             return r
 
-        # Consume body and send Type 1
+        # Consume body and send Type 1 with empty body (required by IIS NTLM on POST)
         _ = r.content
         r.close()
         prep1 = r.request.copy()
+        prep1.body = None
+        prep1.headers["Content-Length"] = "0"
         prep1.headers["Authorization"] = "NTLM " + base64.b64encode(_ntlm_type1()).decode("ascii")
         resp1 = r.connection.send(prep1, **kwargs)
 
@@ -214,8 +244,9 @@ class HttpNtlmV2Auth(AuthBase):
         if not token_b64:
             return resp1
 
+        der_cert = _extract_peer_cert(resp1)
         type2 = base64.b64decode(token_b64)
-        type3 = _ntlm_type3(type2, self.domain, self.user, self.password)
+        type3 = _ntlm_type3(type2, self.domain, self.user, self.password, der_cert=der_cert)
 
         _ = resp1.content
         resp1.close()
