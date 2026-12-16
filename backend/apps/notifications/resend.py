@@ -1,12 +1,19 @@
-"""Resend integration: outbound sending and Svix-signed webhook verification."""
+"""Email delivery (Resend API and Office 365 / custom SMTP) and Svix-signed webhook verification."""
 
 import base64
 import hashlib
 import hmac
+import html as html_lib
 import logging
+import re
+import smtplib
+import ssl
 import time
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 
 import requests
+from django.utils.html import strip_tags
 
 from .layout import wrap
 
@@ -14,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 RESEND_API_URL = "https://api.resend.com/emails"
 RESEND_DOMAINS_URL = "https://api.resend.com/domains"
+SMTP_TIMEOUT = 15
 WEBHOOK_TOLERANCE_SECONDS = 5 * 60
 
 
@@ -24,6 +32,132 @@ class ResendError(Exception):
 # kind: "learner" (default: signed, archived), "internal" (staff notices: no signature, not archived),
 # "sensitive" (sign-in codes, password links: never archived nor redirected to the test mailbox).
 KINDS = ("learner", "internal", "sensitive")
+
+
+def _decode_smtp(val) -> str:
+    if isinstance(val, bytes):
+        return val.decode("utf-8", "replace").strip()
+    return str(val or "").strip()
+
+
+def _html_to_text(html: str) -> str:
+    """Plain-text fallback for MIME multipart/alternative (improves Exchange/Outlook deliverability)."""
+    text = re.sub(r"(?i)<br\s*/?>", "\n", html or "")
+    text = re.sub(r"(?i)</(p|div|tr|li|h[1-6])>", "\n", text)
+    text = html_lib.unescape(strip_tags(text))
+    lines = [line.strip() for line in text.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _format_smtp_exception(exc: Exception, host: str, port: int) -> str:
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return (
+            f"Chứng chỉ TLS/SSL của máy chủ SMTP ({host}:{port}) không hợp lệ hoặc không khớp tên miền: {exc}"
+        )
+    if isinstance(exc, ssl.SSLError):
+        return (
+            f"Lỗi bắt tay TLS/SSL với {host}:{port} ({exc}). "
+            "Với Exchange cổng 587 hãy bật STARTTLS và tắt SSL trực tiếp."
+        )
+    msg = str(exc)
+    if "no suitable authentication method" in msg.lower():
+        return (
+            f"Máy chủ SMTP ({host}:{port}) không hỗ trợ cơ chế đăng nhập hiện tại ({msg}). "
+            "Với Microsoft Exchange cổng 587 cần bật STARTTLS để kích hoạt AUTH LOGIN."
+        )
+    return f"Không kết nối được máy chủ SMTP ({host}:{port}): {exc}"
+
+
+def _build_smtp_message(
+    *,
+    from_email: str,
+    to: str,
+    subject: str,
+    html: str,
+    cc: list[str],
+    reply_to: str,
+    attachments: list[dict] | None,
+    envelope_from: str,
+) -> tuple[EmailMessage, str]:
+    msg = EmailMessage()
+    msg["From"] = from_email
+    msg["To"] = to
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    if reply_to:
+        msg["Reply-To"] = reply_to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    domain = envelope_from.split("@", 1)[1] if "@" in envelope_from else None
+    msg_id = make_msgid(domain=domain)
+    msg["Message-ID"] = msg_id
+    plain_text = _html_to_text(html)
+    if plain_text:
+        msg.set_content(plain_text)
+        msg.add_alternative(html, subtype="html")
+    else:
+        msg.set_content(html, subtype="html")
+    for att in attachments or []:
+        content_type = str(att.get("content_type") or "application/octet-stream")
+        maintype, _, subtype = content_type.partition("/")
+        if not subtype:
+            maintype, subtype = "application", "octet-stream"
+        msg.add_attachment(
+            att["content"],
+            maintype=maintype,
+            subtype=subtype,
+            filename=att["filename"],
+        )
+    return msg, msg_id
+
+
+def _smtp_send(
+    smtp_cfg: dict,
+    msg: EmailMessage,
+    envelope_from: str,
+    all_recipients: list[str],
+) -> str:
+    """Send a MIME message via SMTP (Office 365 / Exchange / custom). Separated so tests can mock it."""
+    host = smtp_cfg["host"]
+    port = smtp_cfg["port"]
+    username = smtp_cfg["username"]
+    password = smtp_cfg["password"]
+    use_tls = smtp_cfg["use_tls"]
+    use_ssl = smtp_cfg["use_ssl"]
+
+    ctx = ssl.create_default_context()
+    try:
+        if use_ssl:
+            conn_cls = smtplib.SMTP_SSL
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
+        else:
+            conn_cls = smtplib.SMTP
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
+        with conn_cls(**conn_kwargs) as smtp:
+            smtp.ehlo()
+            if not use_ssl and use_tls:
+                smtp.starttls(context=ctx)
+                smtp.ehlo()
+            smtp.login(username, password)
+            smtp.send_message(msg, from_addr=envelope_from, to_addrs=all_recipients)
+        return str(msg["Message-ID"] or "")[:100]
+    except smtplib.SMTPAuthenticationError as exc:
+        err = _decode_smtp(exc.smtp_error) or str(exc)
+        logger.warning("SMTP authentication failed (%s:%s): %s", host, port, exc.smtp_code)
+        raise ResendError(f"Đăng nhập SMTP thất bại ({exc.smtp_code}): {err}") from exc
+    except smtplib.SMTPRecipientsRefused as exc:
+        details = "; ".join(
+            f"{addr}: {code} {_decode_smtp(err)}" for addr, (code, err) in exc.recipients.items()
+        )
+        raise ResendError(f"SMTP từ chối người nhận: {details}") from exc
+    except smtplib.SMTPResponseException as exc:
+        code = exc.smtp_code or 500
+        err = _decode_smtp(exc.smtp_error) or str(exc)
+        logger.warning("SMTP rejected email (%s:%s): %s %s", host, port, code, err[:300])
+        raise ResendError(f"SMTP trả lỗi {code}: {err}") from exc
+    except (smtplib.SMTPException, ssl.SSLError, TimeoutError, OSError) as exc:
+        logger.warning("SMTP network/protocol error (%s:%s): %s", host, port, exc)
+        raise ResendError(_format_smtp_exception(exc, host, port)) from exc
 
 
 def send_email(
@@ -40,18 +174,25 @@ def send_email(
     kind: str = "learner",
 ) -> str | None:
     """
-    Send via Resend and return its message id, or None when no API key is configured (sandbox mode:
-    the caller records the email as 'simulated'). One message: `to` is a single person, `cc` / `bcc`
-    are who else receives that same message (Resend reports delivery per message, not per copy).
+    Send via the active provider (Resend or SMTP) and return its message id, or None when no
+    credentials are configured (sandbox mode: the caller records the email as 'simulated').
+    One message: `to` is a single person, `cc` / `bcc` are who else receives that same message.
     `attachments`: [{"filename": "lich-hoc.ics", "content": <bytes>, "content_type": "text/calendar"}].
     `brand`: "twings" (B2C) or "corporate" (B2B, TNTalent): sender, reply-to and e-mail frame.
     Sender, reply-to, archive copy and test redirect come from /app/content/email (config.py).
     """
     from . import config
 
-    api_key = config.api_key()
-    if not api_key:
-        return None
+    provider = config.active_provider()
+    if provider == "smtp":
+        smtp_cfg = config.smtp_settings()
+        if not (smtp_cfg["host"] and smtp_cfg["username"] and smtp_cfg["password"]):
+            return None
+    else:
+        api_key = config.api_key()
+        if not api_key:
+            return None
+
     b = config.effective(brand)
     cc, bcc = list(cc or []), list(bcc or [])
     if b["redirect_to"] and kind != "sensitive":
@@ -61,19 +202,39 @@ def send_email(
         to, cc, bcc = b["redirect_to"], [], []
     elif b["bcc_archive"] and kind == "learner" and b["bcc_archive"] not in (to, *cc, *bcc):
         bcc.append(b["bcc_archive"])
+
+    wrapped_html = wrap(html, brand, signature=kind != "internal")
+    effective_reply_to = reply_to or b["reply_to"]
+
+    if provider == "smtp":
+        envelope_from = parseaddr(b["sender"])[1] or (
+            smtp_cfg["username"] if "@" in smtp_cfg["username"] else ""
+        )
+        all_recipients = [to, *cc, *bcc]
+        msg, _ = _build_smtp_message(
+            from_email=b["sender"],
+            to=to,
+            subject=subject,
+            html=wrapped_html,
+            cc=cc,
+            reply_to=effective_reply_to,
+            attachments=attachments,
+            envelope_from=envelope_from,
+        )
+        return _smtp_send(smtp_cfg, msg, envelope_from, all_recipients)
+
     payload = {
         "from": b["sender"],
         "to": [to],
         "subject": subject,
-        "html": wrap(html, brand, signature=kind != "internal"),
+        "html": wrapped_html,
     }
     if cc:
         payload["cc"] = cc
     if bcc:
         payload["bcc"] = bcc
-    reply_to = reply_to or b["reply_to"]
-    if reply_to:
-        payload["reply_to"] = reply_to
+    if effective_reply_to:
+        payload["reply_to"] = effective_reply_to
     if attachments:
         payload["attachments"] = [
             {
@@ -106,31 +267,99 @@ def _message(response) -> str:
         return ""
 
 
+def check_smtp_connection(smtp_cfg: dict | None = None) -> dict:
+    """Verify SMTP connectivity, TLS/SSL handshake, and authentication without sending an e-mail."""
+    from . import config
+
+    cfg = smtp_cfg if smtp_cfg is not None else config.smtp_settings()
+    host = cfg.get("host", "")
+    port = cfg.get("port", 587)
+    username = cfg.get("username", "")
+    password = cfg.get("password", "")
+    use_tls = cfg.get("use_tls", True)
+    use_ssl = cfg.get("use_ssl", False)
+
+    if not (host and username and password):
+        return {
+            "ok": False,
+            "provider": "smtp",
+            "detail": (
+                "Chưa cấu hình đủ máy chủ, tài khoản và mật khẩu SMTP "
+                "(chế độ mô phỏng: thư không được gửi đi)."
+            ),
+        }
+    ctx = ssl.create_default_context()
+    try:
+        if use_ssl:
+            conn_cls = smtplib.SMTP_SSL
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
+        else:
+            conn_cls = smtplib.SMTP
+            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
+        with conn_cls(**conn_kwargs) as smtp:
+            smtp.ehlo()
+            if not use_ssl and use_tls:
+                smtp.starttls(context=ctx)
+                smtp.ehlo()
+            smtp.login(username, password)
+        return {
+            "ok": True,
+            "provider": "smtp",
+            "detail": f"Đăng nhập SMTP thành công ({host}:{port} · {username}).",
+        }
+    except smtplib.SMTPAuthenticationError as exc:
+        err = _decode_smtp(exc.smtp_error) or str(exc)
+        return {
+            "ok": False,
+            "provider": "smtp",
+            "detail": f"Sai tài khoản/mật khẩu hoặc SMTP AUTH chưa bật ({exc.smtp_code}): {err}",
+        }
+    except (smtplib.SMTPException, ssl.SSLError, TimeoutError, OSError) as exc:
+        return {
+            "ok": False,
+            "provider": "smtp",
+            "detail": _format_smtp_exception(exc, host, port),
+        }
+
+
 def check_connection(api_key: str | None = None) -> dict:
     """
-    Is the key valid, and which sending domains does the Resend account have (status, region)?
-    A "sending access" key cannot list domains: it is reported as valid but restricted.
+    Verify the active provider connection.
+    For SMTP: connect, negotiate TLS/SSL, and authenticate.
+    For Resend: check if the key is valid and list sending domains (status, region).
     """
     from . import config
 
+    if api_key is None and config.active_provider() == "smtp":
+        return check_smtp_connection()
+
     key = api_key if api_key is not None else config.api_key()
     if not key:
-        return {"ok": False, "detail": "Chưa có khóa API Resend (chế độ mô phỏng: thư không được gửi đi)."}
+        return {
+            "ok": False,
+            "provider": "resend",
+            "detail": "Chưa có khóa API Resend (chế độ mô phỏng: thư không được gửi đi).",
+        }
     try:
         response = requests.get(RESEND_DOMAINS_URL, headers={"Authorization": f"Bearer {key}"}, timeout=10)
     except requests.RequestException:
-        return {"ok": False, "detail": "Không kết nối được Resend."}
+        return {"ok": False, "provider": "resend", "detail": "Không kết nối được Resend."}
     if response.status_code in (401, 403) and "restricted" in response.text:
         return {
             "ok": True,
+            "provider": "resend",
             "restricted": True,
             "domains": [],
             "detail": "Khóa hợp lệ, chỉ có quyền gửi (không xem được danh sách tên miền).",
         }
     if response.status_code in (401, 403):
-        return {"ok": False, "detail": "Khóa API không hợp lệ hoặc đã bị thu hồi."}
+        return {"ok": False, "provider": "resend", "detail": "Khóa API không hợp lệ hoặc đã bị thu hồi."}
     if response.status_code >= 400:
-        return {"ok": False, "detail": _message(response) or f"Resend trả lỗi {response.status_code}"}
+        return {
+            "ok": False,
+            "provider": "resend",
+            "detail": _message(response) or f"Resend trả lỗi {response.status_code}",
+        }
     domains = [
         {
             "name": d.get("name", ""),
@@ -140,7 +369,7 @@ def check_connection(api_key: str | None = None) -> dict:
         }
         for d in response.json().get("data", [])
     ]
-    return {"ok": True, "restricted": False, "domains": domains, "detail": ""}
+    return {"ok": True, "provider": "resend", "restricted": False, "domains": domains, "detail": ""}
 
 
 class InvalidSignature(Exception):

@@ -11,7 +11,15 @@ export function isLiveEmailEnabled(): boolean {
 }
 
 // ------------------------------------------------------------------ settings (GET/PUT /staff/emails/settings/)
+export type EmailProvider = 'resend' | 'smtp';
+
 export interface EmailSettings {
+  provider: EmailProvider;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUsername: string;
+  smtpUseTls: boolean;
+  smtpUseSsl: boolean;
   fromName: string;
   fromAddress: string;
   replyTo: string;
@@ -44,14 +52,26 @@ export interface EmailBrandEffective {
 
 export interface EmailSettingsResponse {
   canEdit: boolean;
+  provider: EmailProvider;
   settings: EmailSettings;
   defaults: EmailSettings;
-  secrets: { apiKey?: { source: 'system' | 'env' | ''; hint: string }; webhookSecret?: { source: 'system' | 'env' | ''; hint: string } };
+  secrets: {
+    apiKey?: { source: 'system' | 'env' | ''; hint: string };
+    webhookSecret?: { source: 'system' | 'env' | ''; hint: string };
+    smtpPassword?: { source: 'system' | 'env' | ''; hint: string };
+  };
   live: boolean;
   webhookConfigured: boolean;
   webhookUrl: string;
   webhookEvents: string[];
-  effective: { twings: EmailBrandEffective; corporate: EmailBrandEffective; redirectTo: string; bccArchive: string };
+  effective: {
+    twings: EmailBrandEffective;
+    corporate: EmailBrandEffective;
+    redirectTo: string;
+    bccArchive: string;
+    smtpHost: string;
+    smtpUsername: string;
+  };
   site: { logoUrl: string; hotline: string; email: string; address: string };
   globalVariables: { name: string; label: string }[];
   standardTemplates: { code: string; name: string; category: string; trigger: string }[];
@@ -59,6 +79,7 @@ export interface EmailSettingsResponse {
 
 export interface EmailConnectionCheck {
   ok: boolean;
+  provider?: EmailProvider;
   restricted?: boolean;
   detail: string;
   domains?: { name: string; status: string; region: string; createdAt: string }[];
@@ -77,8 +98,12 @@ export interface EmailStats {
 
 export const loadEmailSettings = () => api.get<EmailSettingsResponse>('/staff/emails/settings/');
 
-export const saveEmailSettings = (body: { settings?: Partial<EmailSettings>; apiKey?: string; webhookSecret?: string }) =>
-  api.put<EmailSettingsResponse>('/staff/emails/settings/', body);
+export const saveEmailSettings = (body: {
+  settings?: Partial<EmailSettings>;
+  apiKey?: string;
+  webhookSecret?: string;
+  smtpPassword?: string;
+}) => api.put<EmailSettingsResponse>('/staff/emails/settings/', body);
 
 export const checkEmailConnection = () => api.post<EmailConnectionCheck>('/staff/emails/settings/check/', {});
 

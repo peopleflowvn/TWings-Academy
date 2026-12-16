@@ -18,9 +18,17 @@ from django.utils import timezone
 from apps.core.models import SiteConfig
 
 KEY = SiteConfig.KEY_EMAIL_SETTINGS
-SECRET_FIELDS = ("api_key", "webhook_secret")
+PROVIDERS = ("resend", "smtp")
+SECRET_FIELDS = ("api_key", "webhook_secret", "smtp_password")
 
 DEFAULTS: dict = {
+    # Provider: "resend" (default) or "smtp" (Office 365 / Exchange / custom SMTP)
+    "provider": "resend",
+    "smtp_host": "",  # empty: settings.SMTP_HOST (or smtp.office365.com)
+    "smtp_port": 587,
+    "smtp_username": "",  # empty: settings.SMTP_USERNAME
+    "smtp_use_tls": True,
+    "smtp_use_ssl": False,
     # Sender (B2C, TWings)
     "from_name": "TWings Academy",
     "from_address": "",  # empty: the address of RESEND_FROM_EMAIL
@@ -56,7 +64,8 @@ EMAIL_FIELDS = (
     "redirect_to",
 )
 URL_FIELDS = ("logo_url", "corporate_logo_url")
-BOOL_FIELDS = ("show_hotline", "show_address")
+BOOL_FIELDS = ("show_hotline", "show_address", "smtp_use_tls", "smtp_use_ssl")
+INT_FIELDS = ("smtp_port",)
 EMAIL_RE = re.compile(r"^[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+$")
 PHONE_RE = re.compile(r"\+?\d[\d .\-]{6,}\d")
 
@@ -70,7 +79,17 @@ def _doc() -> dict:
 def stored() -> dict:
     """Settings as edited (no secrets), every key present."""
     data = _doc()
-    return {k: data.get(k, default) for k, default in DEFAULTS.items()}
+    out = {k: data.get(k, default) for k, default in DEFAULTS.items()}
+    if "provider" not in data:
+        env_provider = str(getattr(settings, "EMAIL_PROVIDER", "resend") or "resend").strip().lower()
+        out["provider"] = env_provider if env_provider in PROVIDERS else "resend"
+    if "smtp_port" not in data:
+        out["smtp_port"] = int(getattr(settings, "SMTP_PORT", 587) or 587)
+    if "smtp_use_tls" not in data:
+        out["smtp_use_tls"] = bool(getattr(settings, "SMTP_USE_TLS", True))
+    if "smtp_use_ssl" not in data:
+        out["smtp_use_ssl"] = bool(getattr(settings, "SMTP_USE_SSL", False))
+    return out
 
 
 def save(changes: dict, secrets: dict | None = None) -> dict:
@@ -102,7 +121,33 @@ def validate(raw: dict) -> tuple[dict, dict]:
         if key in BOOL_FIELDS:
             clean[key] = bool(value)
             continue
+        if key in INT_FIELDS:
+            if value in ("", None):
+                clean[key] = DEFAULTS[key]
+                continue
+            try:
+                port = int(value)
+            except (TypeError, ValueError):
+                errors[key] = "Cổng SMTP phải là số nguyên (1–65535)."
+                continue
+            if not (1 <= port <= 65535):
+                errors[key] = "Cổng SMTP phải nằm trong khoảng 1–65535."
+                continue
+            clean[key] = port
+            continue
         value = str(value or "").strip()
+        if key == "provider":
+            if value not in PROVIDERS:
+                errors[key] = "Nhà cung cấp không hợp lệ (chọn Resend hoặc SMTP)."
+            clean[key] = value
+            continue
+        if key == "smtp_host":
+            if value and any(c.isspace() for c in value):
+                errors[key] = "Địa chỉ máy chủ SMTP không được chứa khoảng trắng."
+            elif len(value) > 255:
+                errors[key] = "Tối đa 255 ký tự."
+            clean[key] = value
+            continue
         if key in EMAIL_FIELDS and value and not EMAIL_RE.match(value):
             errors[key] = "Địa chỉ email không hợp lệ."
         elif key in URL_FIELDS and value and not (value.startswith("https://") or value.startswith("/")):
@@ -112,6 +157,13 @@ def validate(raw: dict) -> tuple[dict, dict]:
         elif len(value) > 500:
             errors[key] = "Tối đa 500 ký tự."
         clean[key] = value
+    current = stored()
+    use_tls = clean.get("smtp_use_tls", current["smtp_use_tls"])
+    use_ssl = clean.get("smtp_use_ssl", current["smtp_use_ssl"])
+    if use_tls and use_ssl:
+        errors["smtp_use_ssl"] = (
+            "Không bật đồng thời STARTTLS và SSL trực tiếp (Office 365 cổng 587 chỉ bật STARTTLS)."
+        )
     return clean, errors
 
 
@@ -125,7 +177,12 @@ def _secret(name: str) -> tuple[str, str]:
             return decrypt_str(enc), "system"
         except ValueError:
             pass
-    env_value = settings.RESEND_API_KEY if name == "api_key" else settings.RESEND_WEBHOOK_SECRET
+    env_map = {
+        "api_key": getattr(settings, "RESEND_API_KEY", ""),
+        "webhook_secret": getattr(settings, "RESEND_WEBHOOK_SECRET", ""),
+        "smtp_password": getattr(settings, "SMTP_PASSWORD", ""),
+    }
+    env_value = env_map.get(name, "")
     return (env_value, "env") if env_value else ("", "")
 
 
@@ -137,11 +194,49 @@ def webhook_secret() -> str:
     return _secret("webhook_secret")[0]
 
 
+def smtp_password() -> str:
+    return _secret("smtp_password")[0]
+
+
+def active_provider() -> str:
+    val = stored().get("provider") or "resend"
+    return val if val in PROVIDERS else "resend"
+
+
+def smtp_settings() -> dict:
+    """Effective SMTP connection parameters (SiteConfig overrides .env)."""
+    cfg = stored()
+    host = (cfg.get("smtp_host") or getattr(settings, "SMTP_HOST", "") or "").strip()
+    username = (cfg.get("smtp_username") or getattr(settings, "SMTP_USERNAME", "") or "").strip()
+    port = int(cfg.get("smtp_port") or getattr(settings, "SMTP_PORT", 587) or 587)
+    use_tls = bool(cfg.get("smtp_use_tls", True))
+    use_ssl = bool(cfg.get("smtp_use_ssl", False))
+    password = smtp_password()
+    return {
+        "host": host,
+        "port": port,
+        "username": username,
+        "password": password,
+        "use_tls": use_tls,
+        "use_ssl": use_ssl,
+    }
+
+
+def is_live() -> bool:
+    """True when the active provider has the credentials needed to send real e-mail."""
+    if active_provider() == "smtp":
+        s = smtp_settings()
+        return bool(s["host"] and s["username"] and s["password"])
+    return bool(api_key())
+
+
 def secret_status() -> dict:
     out = {}
     for name in SECRET_FIELDS:
         value, source = _secret(name)
-        out[name] = {"source": source, "hint": f"…{value[-4:]}" if len(value) >= 8 else ""}
+        # Never expose characters of an SMTP password as a hint.
+        hint = "" if name == "smtp_password" else (f"…{value[-4:]}" if len(value) >= 8 else "")
+        out[name] = {"source": source, "hint": hint}
     return out
 
 
@@ -182,7 +277,9 @@ def effective(brand: str = "twings") -> dict:
 
     cfg, seo = stored(), _site_seo()
     corporate = brand == "corporate"
-    twings_address = cfg["from_address"] or _env_address(settings.RESEND_FROM_EMAIL)
+    smtp_user = smtp_settings()["username"] if active_provider() == "smtp" else ""
+    smtp_email = smtp_user if EMAIL_RE.match(smtp_user) else ""
+    twings_address = cfg["from_address"] or smtp_email or _env_address(settings.RESEND_FROM_EMAIL)
     hotline = str(seo.get("hotline") or "").strip()
     support_email = str(seo.get("email") or "").strip() or "hello@twings.edu.vn"
     address = str(seo.get("address") or "").strip()

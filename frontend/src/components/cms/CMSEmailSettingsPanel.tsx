@@ -53,6 +53,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
   const [form, setForm] = useState<EmailSettings | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
+  const [smtpPassword, setSmtpPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -105,12 +106,17 @@ export const CMSEmailSettingsPanel: React.FC = () => {
     setStatus(null);
     setErrors({});
     try {
-      const body: { settings: EmailSettings; apiKey?: string; webhookSecret?: string } = { settings: form };
+      const body: { settings: EmailSettings; apiKey?: string; webhookSecret?: string; smtpPassword?: string } = {
+        settings: form
+      };
       if (apiKey.trim()) body.apiKey = apiKey.trim();
       if (webhookSecret.trim()) body.webhookSecret = webhookSecret.trim();
+      if (smtpPassword.trim()) body.smtpPassword = smtpPassword.trim();
       apply(await saveEmailSettings(body));
       setApiKey('');
       setWebhookSecret('');
+      setSmtpPassword('');
+      setCheck(null);
       setStatus({ tone: 'ok', text: 'Đã lưu cấu hình gửi email. Áp dụng ngay cho mọi email gửi đi.' });
     } catch (err: any) {
       setErrors(err?.body?.errors || {});
@@ -120,8 +126,8 @@ export const CMSEmailSettingsPanel: React.FC = () => {
     }
   };
 
-  const clearSecret = async (name: 'apiKey' | 'webhookSecret') => {
-    const label = name === 'apiKey' ? 'khóa API' : 'signing secret';
+  const clearSecret = async (name: 'apiKey' | 'webhookSecret' | 'smtpPassword') => {
+    const label = name === 'apiKey' ? 'khóa API' : name === 'webhookSecret' ? 'signing secret' : 'mật khẩu SMTP';
     if (!window.confirm(`Xóa ${label} đã lưu trong hệ thống? (Nếu tệp .env của máy chủ có giá trị, hệ thống sẽ dùng giá trị đó.)`)) return;
     try {
       apply(await saveEmailSettings({ [name]: '' }));
@@ -161,7 +167,13 @@ export const CMSEmailSettingsPanel: React.FC = () => {
     </div>
   );
 
-  const secretRow = (name: 'apiKey' | 'webhookSecret', label: string, value: string, setValue: (v: string) => void, prefix: string) => {
+  const secretRow = (
+    name: 'apiKey' | 'webhookSecret' | 'smtpPassword',
+    label: string,
+    value: string,
+    setValue: (v: string) => void,
+    placeholder: string
+  ) => {
     const info = data.secrets[name];
     return (
       <div className="space-y-1.5">
@@ -179,7 +191,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
             autoComplete="new-password"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={`Dán ${prefix}… để thay mới (để trống: giữ nguyên)`}
+            placeholder={placeholder}
             disabled={!canEdit}
             className={`${input} font-mono ${errors[name] ? 'border-red-400' : ''}`}
           />
@@ -223,98 +235,237 @@ export const CMSEmailSettingsPanel: React.FC = () => {
       {!data.live && (
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs text-blue-900 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
-          Chưa có khóa API Resend: email chỉ được ghi nhật ký ở chế độ mô phỏng, không gửi tới người nhận.
+          {data.provider === 'smtp'
+            ? 'Chưa đủ thông tin SMTP (máy chủ, tài khoản, mật khẩu): email chỉ được ghi nhật ký ở chế độ mô phỏng, không gửi tới người nhận.'
+            : 'Chưa có khóa API Resend: email chỉ được ghi nhật ký ở chế độ mô phỏng, không gửi tới người nhận.'}
         </div>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-7 space-y-5">
-          {/* 1. Resend */}
+          {/* 1. Provider (Resend / SMTP) */}
           <div className={card}>
-            {title(<PlugZap className="w-4 h-4 text-indigo-600" />, '1. Kết nối Resend')}
-            {secretRow('apiKey', 'Khóa API Resend', apiKey, setApiKey, 're_')}
-            <p className="text-[11px] text-slate-500">
-              Tạo tại resend.com → API Keys. Nên dùng quyền <strong>Full access</strong> để hệ thống kiểm tra được trạng thái xác minh tên miền
-              (khóa “Sending access” vẫn gửi được). Khóa được mã hóa khi lưu và không bao giờ hiển thị lại.
-            </p>
-            {secretRow('webhookSecret', 'Signing secret của webhook', webhookSecret, setWebhookSecret, 'whsec_')}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-700 flex items-center gap-1.5">
-                  <Webhook className="w-3.5 h-3.5 text-indigo-600" /> Địa chỉ webhook (khai báo trong Resend → Webhooks)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard.writeText(data.webhookUrl)}
-                  className="text-indigo-700 font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" /> Sao chép
-                </button>
-              </div>
-              <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 select-all break-all">{data.webhookUrl}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {data.webhookEvents.map((ev) => (
-                  <span key={ev} className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono text-[10px] border border-indigo-100">
-                    {ev}
-                  </span>
-                ))}
-              </div>
-              <p className={`text-[11px] font-bold ${data.webhookConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {data.webhookConfigured
-                  ? 'Đã có signing secret: trạng thái đã nhận / đã mở / bị trả về được cập nhật tự động.'
-                  : 'Chưa có signing secret: hệ thống từ chối mọi webhook, trạng thái thư sẽ dừng ở “Đã gửi”.'}
-              </p>
+            {title(<PlugZap className="w-4 h-4 text-indigo-600" />, '1. Kênh gửi email (Resend / SMTP)')}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!canEdit}
+                onClick={() => {
+                  set('provider', 'resend');
+                  setCheck(null);
+                }}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
+                  form.provider !== 'smtp'
+                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div className="font-bold text-xs">Resend API</div>
+                <div className="text-[11px] opacity-80 mt-0.5">Theo dõi đã nhận / đã mở qua webhook</div>
+              </button>
+              <button
+                type="button"
+                disabled={!canEdit}
+                onClick={() => {
+                  set('provider', 'smtp');
+                  setCheck(null);
+                }}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
+                  form.provider === 'smtp'
+                    ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <div className="font-bold text-xs">SMTP (Microsoft Exchange)</div>
+                <div className="text-[11px] opacity-80 mt-0.5">Gửi trực tiếp qua hộp thư Exchange (email.tnginter.com)</div>
+              </button>
             </div>
-            {canEdit && (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={runCheck}
-                  disabled={checking}
-                  className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
-                >
-                  {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
-                  Kiểm tra kết nối &amp; tên miền gửi
-                </button>
-                {check && (
-                  <div className={`rounded-xl border p-3 space-y-2 ${check.ok ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>
-                    <div className={`font-bold flex items-center gap-1.5 ${check.ok ? 'text-emerald-800' : 'text-red-800'}`}>
-                      {check.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-                      {check.ok ? 'Khóa API hợp lệ.' : 'Kết nối thất bại.'} {check.detail}
-                    </div>
-                    {!!check.domains?.length && (
-                      <table className="w-full text-[11px]">
-                        <thead className="text-slate-500 text-left">
-                          <tr><th className="py-1">Tên miền</th><th>Trạng thái</th><th>Khu vực</th></tr>
-                        </thead>
-                        <tbody>
-                          {check.domains.map((d) => (
-                            <tr key={d.name} className="border-t border-emerald-100">
-                              <td className="py-1 font-mono">{d.name}</td>
-                              <td className={d.status === 'verified' ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
-                                {d.status === 'verified' ? 'Đã xác minh' : d.status}
-                              </td>
-                              <td>{d.region}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+
+            {form.provider === 'smtp' ? (
+              <div className="space-y-4">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600">
+                  <strong>Microsoft Exchange:</strong> máy chủ <code className="font-mono">email.tnginter.com</code>, cổng{' '}
+                  <code className="font-mono">587</code>, <strong>bắt buộc bật STARTTLS</strong> (tắt SSL trực tiếp), tài khoản{' '}
+                  <code className="font-mono">training@twings.edu.vn</code> (hoặc <code className="font-mono">DOMAIN\username</code> nếu IT quy định) và mật khẩu hộp thư.
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    {field('smtpHost', 'Máy chủ SMTP', {
+                      placeholder: data.effective.smtpHost || 'email.tnginter.com',
+                      hint: 'VD: email.tnginter.com (Microsoft Exchange) hoặc smtp.office365.com.'
+                    })}
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1 text-xs">Cổng SMTP</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={form.smtpPort ?? 587}
+                      onChange={(e) => set('smtpPort', Number(e.target.value) || 587)}
+                      disabled={!canEdit}
+                      className={`${input} font-mono ${errors.smtpPort ? 'border-red-400' : ''}`}
+                    />
+                    {errors.smtpPort ? (
+                      <span className="text-[11px] text-red-600 mt-1 block">{errors.smtpPort}</span>
+                    ) : (
+                      <span className="text-[11px] text-slate-500 mt-1 block">Exchange: 587 (STARTTLS)</span>
                     )}
-                    {check.senders?.map((s) => (
-                      <div key={s.brand} className="text-[11px]">
-                        Tên miền người gửi {s.brand === 'corporate' ? 'doanh nghiệp' : 'TWings'} <strong className="font-mono">{s.domain}</strong>:{' '}
-                        {s.verified === null ? (
-                          <span className="text-slate-600">không kiểm tra được</span>
-                        ) : s.verified ? (
-                          <span className="text-emerald-700 font-bold">đã xác minh</span>
-                        ) : (
-                          <span className="text-red-700 font-bold">chưa xác minh – Resend sẽ từ chối gửi</span>
-                        )}
+                  </div>
+                </div>
+                {field('smtpUsername', 'Tài khoản SMTP (email hoặc DOMAIN\\user)', {
+                  placeholder: data.effective.smtpUsername || 'training@twings.edu.vn',
+                  hint: 'Nếu dùng dạng DOMAIN\\user, cần nhập thêm Địa chỉ gửi (VD: training@twings.edu.vn) ở mục 2.'
+                })}
+                {secretRow(
+                  'smtpPassword',
+                  'Mật khẩu SMTP / App Password',
+                  smtpPassword,
+                  setSmtpPassword,
+                  'Nhập mật khẩu SMTP để thay mới (để trống: giữ nguyên)'
+                )}
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.smtpUseTls)}
+                      disabled={!canEdit}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          smtpUseTls: e.target.checked,
+                          smtpUseSsl: e.target.checked ? false : form.smtpUseSsl
+                        })
+                      }
+                    />
+                    <span>Dùng STARTTLS (cổng 587)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.smtpUseSsl)}
+                      disabled={!canEdit}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          smtpUseSsl: e.target.checked,
+                          smtpUseTls: e.target.checked ? false : form.smtpUseTls
+                        })
+                      }
+                    />
+                    <span>Dùng SSL trực tiếp (cổng 465)</span>
+                  </label>
+                </div>
+                {errors.smtpUseSsl && <span className="text-[11px] text-red-600 block">{errors.smtpUseSsl}</span>}
+                {canEdit && (
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={runCheck}
+                      disabled={checking}
+                      className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                      Kiểm tra đăng nhập SMTP (đã lưu)
+                    </button>
+                    {check && (
+                      <div className={`rounded-xl border p-3 space-y-1 ${check.ok ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>
+                        <div className={`font-bold flex items-center gap-1.5 ${check.ok ? 'text-emerald-800' : 'text-red-800'}`}>
+                          {check.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                          {check.ok ? 'Kết nối SMTP thành công.' : 'Kết nối SMTP thất bại.'} {check.detail}
+                        </div>
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
               </div>
+            ) : (
+              <>
+                {secretRow('apiKey', 'Khóa API Resend', apiKey, setApiKey, 'Dán re_… để thay mới (để trống: giữ nguyên)')}
+                <p className="text-[11px] text-slate-500">
+                  Tạo tại resend.com → API Keys. Nên dùng quyền <strong>Full access</strong> để hệ thống kiểm tra được trạng thái xác minh tên miền
+                  (khóa “Sending access” vẫn gửi được). Khóa được mã hóa khi lưu và không bao giờ hiển thị lại.
+                </p>
+                {secretRow('webhookSecret', 'Signing secret của webhook', webhookSecret, setWebhookSecret, 'Dán whsec_… để thay mới (để trống: giữ nguyên)')}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                      <Webhook className="w-3.5 h-3.5 text-indigo-600" /> Địa chỉ webhook (khai báo trong Resend → Webhooks)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(data.webhookUrl)}
+                      className="text-indigo-700 font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" /> Sao chép
+                    </button>
+                  </div>
+                  <div className="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 select-all break-all">{data.webhookUrl}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.webhookEvents.map((ev) => (
+                      <span key={ev} className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono text-[10px] border border-indigo-100">
+                        {ev}
+                      </span>
+                    ))}
+                  </div>
+                  <p className={`text-[11px] font-bold ${data.webhookConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {data.webhookConfigured
+                      ? 'Đã có signing secret: trạng thái đã nhận / đã mở / bị trả về được cập nhật tự động.'
+                      : 'Chưa có signing secret: hệ thống từ chối mọi webhook, trạng thái thư sẽ dừng ở “Đã gửi”.'}
+                  </p>
+                </div>
+                {canEdit && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={runCheck}
+                      disabled={checking}
+                      className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                      Kiểm tra kết nối &amp; tên miền gửi
+                    </button>
+                    {check && (
+                      <div className={`rounded-xl border p-3 space-y-2 ${check.ok ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>
+                        <div className={`font-bold flex items-center gap-1.5 ${check.ok ? 'text-emerald-800' : 'text-red-800'}`}>
+                          {check.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                          {check.ok ? 'Khóa API hợp lệ.' : 'Kết nối thất bại.'} {check.detail}
+                        </div>
+                        {!!check.domains?.length && (
+                          <table className="w-full text-[11px]">
+                            <thead className="text-slate-500 text-left">
+                              <tr><th className="py-1">Tên miền</th><th>Trạng thái</th><th>Khu vực</th></tr>
+                            </thead>
+                            <tbody>
+                              {check.domains.map((d) => (
+                                <tr key={d.name} className="border-t border-emerald-100">
+                                  <td className="py-1 font-mono">{d.name}</td>
+                                  <td className={d.status === 'verified' ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
+                                    {d.status === 'verified' ? 'Đã xác minh' : d.status}
+                                  </td>
+                                  <td>{d.region}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        {check.senders?.map((s) => (
+                          <div key={s.brand} className="text-[11px]">
+                            Tên miền người gửi {s.brand === 'corporate' ? 'doanh nghiệp' : 'TWings'} <strong className="font-mono">{s.domain}</strong>:{' '}
+                            {s.verified === null ? (
+                              <span className="text-slate-600">không kiểm tra được</span>
+                            ) : s.verified ? (
+                              <span className="text-emerald-700 font-bold">đã xác minh</span>
+                            ) : (
+                              <span className="text-red-700 font-bold">chưa xác minh – Resend sẽ từ chối gửi</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -322,7 +473,9 @@ export const CMSEmailSettingsPanel: React.FC = () => {
           <div className={card}>
             {title(<Send className="w-4 h-4 text-[#0073C1]" />, '2. Người gửi')}
             <p className="text-[11px] text-slate-500">
-              Địa chỉ gửi phải thuộc tên miền đã xác minh trên Resend. Để trống một ô: hệ thống dùng giá trị hiển thị mờ trong ô.
+              {form.provider === 'smtp'
+                ? 'Với Microsoft Exchange, địa chỉ gửi (VD: training@twings.edu.vn) cần trùng hộp thư đăng nhập SMTP hoặc có quyền Send As. Để trống ô Địa chỉ gửi: hệ thống tự dùng tài khoản SMTP nếu là địa chỉ email.'
+                : 'Địa chỉ gửi phải thuộc tên miền đã xác minh trên Resend. Để trống một ô: hệ thống dùng giá trị hiển thị mờ trong ô.'}
             </p>
             <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">TWings Academy (học viên cá nhân)</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

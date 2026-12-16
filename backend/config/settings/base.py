@@ -268,6 +268,14 @@ BLIND_INDEX_KEY = env("BLIND_INDEX_KEY")
 # ---------------------------------------------------------------------------
 RESEND_API_KEY = env("RESEND_API_KEY", default="")
 RESEND_FROM_EMAIL = env("RESEND_FROM_EMAIL", default="TWings Academy <onboarding@resend.dev>")
+# Email delivery provider: "resend" (default) or "smtp" (Office 365 / Exchange / custom SMTP).
+EMAIL_PROVIDER = env("EMAIL_PROVIDER", default="resend")
+SMTP_HOST = env("SMTP_HOST", default="")
+SMTP_PORT = env.int("SMTP_PORT", default=587)
+SMTP_USERNAME = env("SMTP_USERNAME", default="")
+SMTP_PASSWORD = env("SMTP_PASSWORD", default="")
+SMTP_USE_TLS = env.bool("SMTP_USE_TLS", default=True)
+SMTP_USE_SSL = env.bool("SMTP_USE_SSL", default=False)
 # Corporate training: e-mail domains of our own staff, always allowed in CC next to a client's domains.
 CORPORATE_INTERNAL_EMAIL_DOMAINS = env.list("CORPORATE_INTERNAL_EMAIL_DOMAINS", default=[])
 # Corporate training (B2B) is TNTalent's service: its e-mails, client pages and documents carry this

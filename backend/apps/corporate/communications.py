@@ -26,10 +26,15 @@ def _domain(email: str) -> str:
 
 
 def internal_domains() -> set[str]:
-    from_domain = _domain(settings.RESEND_FROM_EMAIL.strip(" >").rsplit("<", 1)[-1])
-    return {d.lower().lstrip("@") for d in settings.CORPORATE_INTERNAL_EMAIL_DOMAINS} | (
-        {from_domain} if from_domain else set()
-    )
+    from apps.notifications import config as email_config
+
+    env_domain = _domain(settings.RESEND_FROM_EMAIL.strip(" >").rsplit("<", 1)[-1])
+    active_domain = _domain(email_config.effective("twings")["from_address"])
+    domains = {d.lower().lstrip("@") for d in settings.CORPORATE_INTERNAL_EMAIL_DOMAINS}
+    for d in (env_domain, active_domain):
+        if d:
+            domains.add(d)
+    return domains
 
 
 def cc_policy(client, emails) -> tuple[list[str], list[str]]:

@@ -187,12 +187,17 @@ class SystemHealthView(APIView):
             else "Chưa bật",
             "warning",
         )
+        from apps.notifications import config as email_config
+
         last_mail = EmailLog.objects.order_by("-created_at").first()
+        mail_provider = email_config.active_provider()
+        mail_live = email_config.is_live()
+        provider_label = "SMTP" if mail_provider == "smtp" else "Resend"
         add(
             "email",
-            "Email (Resend)",
-            bool(settings.RESEND_API_KEY),
-            ("Đã cấu hình" if settings.RESEND_API_KEY else "Chế độ mô phỏng: email không được gửi thật")
+            f"Email ({provider_label})",
+            mail_live,
+            ("Đã cấu hình" if mail_live else "Chế độ mô phỏng: email không được gửi thật")
             + (
                 f" · thư gần nhất: {timezone.localtime(last_mail.created_at):%d/%m %H:%M}"
                 f" ({last_mail.status})"
@@ -201,15 +206,17 @@ class SystemHealthView(APIView):
             ),
             "warning",
         )
-        add(
-            "email_webhook",
-            "Webhook trạng thái email",
-            bool(settings.RESEND_WEBHOOK_SECRET),
-            "Đã cấu hình"
-            if settings.RESEND_WEBHOOK_SECRET
-            else "Chưa cấu hình: không theo dõi được đã nhận/đã mở",
-            "warning",
-        )
+        if mail_provider == "resend":
+            webhook_ok = bool(email_config.webhook_secret())
+            add(
+                "email_webhook",
+                "Webhook trạng thái email",
+                webhook_ok,
+                "Đã cấu hình"
+                if webhook_ok
+                else "Chưa cấu hình: không theo dõi được đã nhận/đã mở",
+                "warning",
+            )
         last_txn = BankTransaction.objects.order_by("-created_at").first()
         add(
             "vietqr",

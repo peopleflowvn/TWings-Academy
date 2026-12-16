@@ -296,18 +296,26 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
           <div>
             <h2 className="text-lg font-bold text-slate-900">Email hệ thống</h2>
             <p className="text-xs text-slate-500">
-              Mẫu thư, nhật ký gửi và cấu hình gửi qua Resend. Mọi email dùng chung một khung: logo, chữ ký và hotline theo Cài đặt SEO website.
+              Mẫu thư, nhật ký gửi và cấu hình gửi qua Resend hoặc SMTP (Microsoft Exchange). Mọi email dùng chung một khung: logo, chữ ký và hotline theo Cài đặt SEO website.
             </p>
           </div>
         </div>
         {settings && (
           <div className="flex flex-wrap gap-2 text-[11px] font-bold">
             <span className={`px-2.5 py-1 rounded-lg border ${settings.live ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-              {settings.live ? '● Resend: đang gửi thật' : '● Resend: mô phỏng (chưa có khóa API)'}
+              {settings.provider === 'smtp'
+                ? settings.live
+                  ? '● SMTP: đang gửi thật'
+                  : '● SMTP: mô phỏng (chưa đủ thông tin)'
+                : settings.live
+                  ? '● Resend: đang gửi thật'
+                  : '● Resend: mô phỏng (chưa có khóa API)'}
             </span>
-            <span className={`px-2.5 py-1 rounded-lg border ${settings.webhookConfigured ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-              {settings.webhookConfigured ? '● Webhook: đã cấu hình' : '● Webhook: chưa cấu hình'}
-            </span>
+            {settings.provider !== 'smtp' && (
+              <span className={`px-2.5 py-1 rounded-lg border ${settings.webhookConfigured ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                {settings.webhookConfigured ? '● Webhook: đã cấu hình' : '● Webhook: chưa cấu hình'}
+              </span>
+            )}
             {settings.effective.redirectTo && (
               <span className="px-2.5 py-1 rounded-lg border bg-red-50 text-red-700 border-red-200">● Đang chuyển hướng thử nghiệm</span>
             )}
@@ -620,7 +628,9 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
             <div>
               <h3 className="font-bold text-base text-slate-900">Nhật ký gửi email</h3>
               <p className="text-xs text-slate-500">
-                Trạng thái (đã tới hộp thư, đã mở, đã bấm liên kết, bị trả về) cập nhật tự động qua webhook Resend.
+                {settings?.provider === 'smtp'
+                  ? 'Đang gửi qua SMTP (Microsoft Exchange): nhật ký ghi nhận trạng thái Đã gửi / Lỗi.'
+                  : 'Trạng thái (đã tới hộp thư, đã mở, đã bấm liên kết, bị trả về) cập nhật tự động qua webhook Resend.'}
               </p>
             </div>
             <button

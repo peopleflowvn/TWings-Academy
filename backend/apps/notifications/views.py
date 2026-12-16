@@ -414,6 +414,7 @@ class EmailSettingsView(APIView):
         can_edit = has_perm_code(request.user, "email.settings")
         seo = site_seo()
         twings, corporate = email_config.effective("twings"), email_config.effective("corporate")
+        smtp_cfg = email_config.smtp_settings()
         keep = ("sender", "reply_to", "logo_url", "hotline", "support_email", "address", "from_address")
         return Response(
             {
@@ -421,7 +422,8 @@ class EmailSettingsView(APIView):
                 "settings": email_config.stored(),
                 "defaults": email_config.DEFAULTS,
                 "secrets": email_config.secret_status() if can_edit else {},
-                "live": bool(email_config.api_key()),
+                "provider": email_config.active_provider(),
+                "live": email_config.is_live(),
                 "webhook_configured": bool(email_config.webhook_secret()),
                 "webhook_url": f"{email_config.site_url()}/api/v1/webhooks/resend/",
                 "webhook_events": [
@@ -438,6 +440,8 @@ class EmailSettingsView(APIView):
                     "corporate": {k: corporate[k] for k in keep},
                     "redirect_to": twings["redirect_to"],
                     "bcc_archive": twings["bcc_archive"],
+                    "smtp_host": smtp_cfg["host"],
+                    "smtp_username": smtp_cfg["username"],
                 },
                 "site": {
                     "logo_url": seo.get("logo_url", ""),
@@ -499,6 +503,8 @@ class EmailConnectionCheckView(APIView):
         from .resend import check_connection
 
         result = check_connection()
+        if result.get("provider") == "smtp":
+            return Response(result)
         senders = {
             brand: email_config.effective(brand)["from_address"].rpartition("@")[2].lower()
             for brand in ("twings", "corporate")
