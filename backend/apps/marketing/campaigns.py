@@ -298,8 +298,8 @@ def deliver_campaign(campaign_id: str) -> None:
         return
 
     delay = campaign.throttle_seconds
-    if delay <= 0 and email_config.active_provider() == "smtp":
-        # Protect Microsoft Exchange from hitting per-minute receive connector throttling.
+    if delay <= 0 and email_config.active_provider() in ("smtp", "ews"):
+        # Protect Microsoft Exchange from hitting per-minute throttling.
         delay = 2.0
 
     pending_ids = list(

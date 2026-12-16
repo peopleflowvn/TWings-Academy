@@ -308,15 +308,19 @@ export const CMSEmailTemplatesTab: React.FC<CMSEmailTemplatesTabProps> = ({ orde
         {settings && (
           <div className="flex flex-wrap gap-2 text-[11px] font-bold">
             <span className={`px-2.5 py-1 rounded-lg border ${settings.live ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-              {settings.provider === 'smtp'
+              {settings.provider === 'ews'
                 ? settings.live
-                  ? '● SMTP: đang gửi thật'
-                  : '● SMTP: mô phỏng (chưa đủ thông tin)'
-                : settings.live
-                  ? '● Resend: đang gửi thật'
-                  : '● Resend: mô phỏng (chưa có khóa API)'}
+                  ? '● Exchange EWS (443): đang gửi thật'
+                  : '● Exchange EWS: mô phỏng (chưa đủ thông tin)'
+                : settings.provider === 'smtp'
+                  ? settings.live
+                    ? '● SMTP: đang gửi thật'
+                    : '● SMTP: mô phỏng (chưa đủ thông tin)'
+                  : settings.live
+                    ? '● Resend: đang gửi thật'
+                    : '● Resend: mô phỏng (chưa có khóa API)'}
             </span>
-            {settings.provider !== 'smtp' && (
+            {settings.provider === 'resend' && (
               <span className={`px-2.5 py-1 rounded-lg border ${settings.webhookConfigured ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
                 {settings.webhookConfigured ? '● Webhook: đã cấu hình' : '● Webhook: chưa cấu hình'}
               </span>

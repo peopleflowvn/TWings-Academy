@@ -229,6 +229,27 @@ def send_email(
         effective_reply_to = reply_to or b["reply_to"]
 
         try:
+            if provider == "ews":
+                from .ews import send_ews_email
+
+                smtp_cfg = config.smtp_settings()
+                try:
+                    return send_ews_email(
+                        host=smtp_cfg["host"],
+                        username=smtp_cfg["username"],
+                        password=smtp_cfg["password"],
+                        to=cur_to,
+                        subject=cur_subject,
+                        html=wrapped_html,
+                        cc=cur_cc,
+                        bcc=cur_bcc,
+                        reply_to=effective_reply_to,
+                        attachments=attachments,
+                        headers=headers,
+                    )
+                except ValueError as exc:
+                    raise ResendError(str(exc)) from exc
+
             if provider == "smtp":
                 smtp_cfg = config.smtp_settings()
                 envelope_from = parseaddr(b["sender"])[1] or (
@@ -376,6 +397,11 @@ def check_connection(api_key: str | None = None, provider: str | None = None) ->
         if provider in config.PROVIDERS
         else ("resend" if api_key is not None else config.active_provider())
     )
+    if target == "ews":
+        from .ews import check_ews_connection
+
+        cfg = config.smtp_settings()
+        return check_ews_connection(cfg["host"], cfg["username"], cfg["password"])
     if target == "smtp":
         return check_smtp_connection()
 

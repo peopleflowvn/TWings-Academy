@@ -127,7 +127,9 @@ class TestSendEmailSerializer(serializers.Serializer):
     html = serializers.CharField(max_length=200_000, required=False, allow_blank=True)
     variables = serializers.DictField(required=False, default=dict)
     brand = serializers.CharField(max_length=20, default="twings")
-    provider = serializers.ChoiceField(choices=["auto", "resend", "smtp"], default="auto", required=False)
+    provider = serializers.ChoiceField(
+        choices=["auto", "resend", "smtp", "ews"], default="auto", required=False
+    )
 
 
 class TestSendEmailView(APIView):
@@ -160,10 +162,11 @@ class TestSendEmailView(APIView):
                 interpolate(raw_html, context),
             )
         else:
+            effective_ch = provider_override or email_config.active_provider()
             channel_label = (
-                "SMTP (Microsoft Exchange)"
-                if (provider_override or email_config.active_provider()) == "smtp"
-                else "Resend API"
+                "Exchange EWS (HTTPS 443)"
+                if effective_ch == "ews"
+                else ("SMTP (Microsoft Exchange)" if effective_ch == "smtp" else "Resend API")
             )
             now_str = timezone.localtime(timezone.now()).strftime("%H:%M:%S %d/%m/%Y")
             subj = f"Kiểm tra cấu hình gửi email ({channel_label})"
@@ -453,6 +456,7 @@ class EmailSettingsView(APIView):
                 "providers_ready": {
                     "resend": email_config.is_provider_ready("resend"),
                     "smtp": email_config.is_provider_ready("smtp"),
+                    "ews": email_config.is_provider_ready("ews"),
                 },
                 "live": email_config.is_live(),
                 "webhook_configured": bool(email_config.webhook_secret()),
@@ -535,9 +539,9 @@ class EmailConnectionCheckView(APIView):
 
         requested_provider = request.data.get("provider")
         result = check_connection(
-            provider=requested_provider if requested_provider in ("resend", "smtp") else None
+            provider=requested_provider if requested_provider in ("resend", "smtp", "ews") else None
         )
-        if result.get("provider") == "smtp":
+        if result.get("provider") in ("smtp", "ews"):
             return Response(result)
         senders = {
             brand: email_config.effective(brand)["from_address"].rpartition("@")[2].lower()

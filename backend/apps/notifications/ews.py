@@ -1,0 +1,411 @@
+"""
+Microsoft Exchange Web Services (EWS) over HTTPS 443 with pure-Python NTLMv2 authentication.
+
+Zero extra pip dependencies (works on OpenSSL 3 / Python 3.13 without hashlib MD4).
+Allows sending directly from on-premises Microsoft Exchange (e.g. https://email.tnginter.com/EWS/Exchange.asmx)
+when outbound/inbound SMTP port 587 is firewalled.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import logging
+import os
+import struct
+import time
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
+
+import requests
+from requests.auth import AuthBase
+
+logger = logging.getLogger(__name__)
+
+EWS_TIMEOUT = 15
+EWS_CHECK_TIMEOUT = 10
+
+_SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/"
+_T_NS = "http://schemas.microsoft.com/exchange/services/2006/types"
+_M_NS = "http://schemas.microsoft.com/exchange/services/2006/messages"
+
+
+# ------------------------------------------------------------------ Pure-Python MD4 (RFC 1320)
+def _lrot32(val: int, n: int) -> int:
+    return ((val << n) | (val >> (32 - n))) & 0xFFFFFFFF
+
+
+def _md4(data: bytes) -> bytes:
+    """RFC 1320 MD4 digest (needed for NTLM NT hash when OpenSSL 3 disables legacy MD4)."""
+    orig_len_bits = (len(data) * 8) & 0xFFFFFFFFFFFFFFFF
+    msg = bytearray(data)
+    msg.append(0x80)
+    while len(msg) % 64 != 56:
+        msg.append(0)
+    msg.extend(struct.pack("<Q", orig_len_bits))
+
+    a0, b0, c0, d0 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476
+    for off in range(0, len(msg), 64):
+        x = struct.unpack("<16I", msg[off : off + 64])
+        a, b, c, d = a0, b0, c0, d0
+
+        # Round 1
+        for i in range(16):
+            s = (3, 7, 11, 19)[i % 4]
+            if i % 4 == 0:
+                a = _lrot32((a + ((b & c) | (~b & d)) + x[i]) & 0xFFFFFFFF, s)
+            elif i % 4 == 1:
+                d = _lrot32((d + ((a & b) | (~a & c)) + x[i]) & 0xFFFFFFFF, s)
+            elif i % 4 == 2:
+                c = _lrot32((c + ((d & a) | (~d & b)) + x[i]) & 0xFFFFFFFF, s)
+            else:
+                b = _lrot32((b + ((c & d) | (~c & a)) + x[i]) & 0xFFFFFFFF, s)
+
+        # Round 2
+        r2_idx = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)
+        for j, k in enumerate(r2_idx):
+            s = (3, 5, 9, 13)[j % 4]
+            if j % 4 == 0:
+                a = _lrot32((a + ((b & c) | (b & d) | (c & d)) + x[k] + 0x5A827999) & 0xFFFFFFFF, s)
+            elif j % 4 == 1:
+                d = _lrot32((d + ((a & b) | (a & c) | (b & c)) + x[k] + 0x5A827999) & 0xFFFFFFFF, s)
+            elif j % 4 == 2:
+                c = _lrot32((c + ((d & a) | (d & b) | (a & b)) + x[k] + 0x5A827999) & 0xFFFFFFFF, s)
+            else:
+                b = _lrot32((b + ((c & d) | (c & a) | (d & a)) + x[k] + 0x5A827999) & 0xFFFFFFFF, s)
+
+        # Round 3
+        r3_idx = (0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)
+        for j, k in enumerate(r3_idx):
+            s = (3, 9, 11, 15)[j % 4]
+            if j % 4 == 0:
+                a = _lrot32((a + (b ^ c ^ d) + x[k] + 0x6ED9EBA1) & 0xFFFFFFFF, s)
+            elif j % 4 == 1:
+                d = _lrot32((d + (a ^ b ^ c) + x[k] + 0x6ED9EBA1) & 0xFFFFFFFF, s)
+            elif j % 4 == 2:
+                c = _lrot32((c + (d ^ a ^ b) + x[k] + 0x6ED9EBA1) & 0xFFFFFFFF, s)
+            else:
+                b = _lrot32((b + (c ^ d ^ a) + x[k] + 0x6ED9EBA1) & 0xFFFFFFFF, s)
+
+        a0 = (a0 + a) & 0xFFFFFFFF
+        b0 = (b0 + b) & 0xFFFFFFFF
+        c0 = (c0 + c) & 0xFFFFFFFF
+        d0 = (d0 + d) & 0xFFFFFFFF
+
+    return struct.pack("<4I", a0, b0, c0, d0)
+
+
+# ------------------------------------------------------------------ NTLMv2 AuthBase for requests
+def _hmac_md5(key: bytes, msg: bytes) -> bytes:
+    return hmac.new(key, msg, hashlib.md5).digest()
+
+
+def _split_domain_user(username: str) -> tuple[str, str]:
+    if "\\" in username:
+        domain, user = username.split("\\", 1)
+        return domain, user
+    return "", username
+
+
+def _ntlm_type1() -> bytes:
+    # Flags: Negotiate Unicode (0x1) | Request Target (0x4) | NTLM (0x200) | Always Sign (0x8000)
+    #        | Extended Session Security (0x80000) | 128-bit (0x20000000) | 56-bit (0x80000000)
+    flags = 0xA2088205
+    return b"NTLMSSP\x00" + struct.pack("<II", 1, flags) + b"\x00" * 16
+
+
+def _ntlm_type3(type2: bytes, domain: str, user: str, password: str) -> bytes:
+    if len(type2) < 32 or not type2.startswith(b"NTLMSSP\x00"):
+        raise ValueError("Invalid NTLM Type 2 challenge")
+    server_challenge = type2[24:32]
+
+    # Extract TargetInfo AV_PAIRs if present (bytes 40..48)
+    target_info = b""
+    if len(type2) >= 48:
+        ti_len, _ti_max, ti_off = struct.unpack("<HHI", type2[40:48])
+        if ti_len and ti_off + ti_len <= len(type2):
+            target_info = type2[ti_off : ti_off + ti_len]
+
+    nt_hash = _md4(password.encode("utf-16-le"))
+    ntowfv2 = _hmac_md5(nt_hash, (user.upper() + domain).encode("utf-16-le"))
+
+    # Windows FILETIME (100-ns intervals since 1601-01-01)
+    timestamp = int((time.time() + 11644473600) * 10_000_000)
+    client_challenge = os.urandom(8)
+    blob = (
+        b"\x01\x01\x00\x00"
+        b"\x00\x00\x00\x00"
+        + struct.pack("<Q", timestamp)
+        + client_challenge
+        + b"\x00\x00\x00\x00"
+        + target_info
+        + b"\x00\x00\x00\x00"
+    )
+    nt_proof = _hmac_md5(ntowfv2, server_challenge + blob)
+    nt_response = nt_proof + blob
+    lm_response = _hmac_md5(ntowfv2, server_challenge + client_challenge) + client_challenge
+
+    domain_b = domain.encode("utf-16-le")
+    user_b = user.encode("utf-16-le")
+    workstation_b = b""
+    session_key_b = b""
+
+    offset = 72
+    parts = [
+        lm_response,
+        nt_response,
+        domain_b,
+        user_b,
+        workstation_b,
+        session_key_b,
+    ]
+    sec_bufs = []
+    for p in parts:
+        sec_bufs.append(struct.pack("<HHI", len(p), len(p), offset))
+        offset += len(p)
+
+    flags = 0xA2088205
+    header = (
+        b"NTLMSSP\x00"
+        + struct.pack("<I", 3)
+        + b"".join(sec_bufs)
+        + struct.pack("<I", flags)
+        + b"\x00" * 8  # Version placeholder (8 bytes -> total header = 72 bytes)
+    )
+    return header + b"".join(parts)
+
+
+class HttpNtlmV2Auth(AuthBase):
+    """Requests AuthBase performing HTTP NTLMv2 handshake on a keep-alive connection."""
+
+    def __init__(self, username: str, password: str):
+        self.domain, self.user = _split_domain_user(username)
+        self.password = password
+
+    def __call__(self, r):
+        r.headers["Connection"] = "Keep-Alive"
+        r.register_hook("response", self._handle_401)
+        return r
+
+    def _handle_401(self, r, **kwargs):
+        if r.status_code != 401:
+            return r
+        www_auth = r.headers.get("WWW-Authenticate", "")
+        if "NTLM" not in www_auth:
+            return r
+
+        # Consume body and send Type 1
+        _ = r.content
+        r.close()
+        prep1 = r.request.copy()
+        prep1.headers["Authorization"] = "NTLM " + base64.b64encode(_ntlm_type1()).decode("ascii")
+        resp1 = r.connection.send(prep1, **kwargs)
+
+        if resp1.status_code != 401:
+            return resp1
+        challenge_hdr = resp1.headers.get("WWW-Authenticate", "")
+        token_b64 = ""
+        for part in challenge_hdr.split(","):
+            part = part.strip()
+            if part.startswith("NTLM "):
+                token_b64 = part[5:].strip()
+                break
+        if not token_b64:
+            return resp1
+
+        type2 = base64.b64decode(token_b64)
+        type3 = _ntlm_type3(type2, self.domain, self.user, self.password)
+
+        _ = resp1.content
+        resp1.close()
+        prep2 = r.request.copy()
+        prep2.headers["Authorization"] = "NTLM " + base64.b64encode(type3).decode("ascii")
+        resp2 = resp1.connection.send(prep2, **kwargs)
+        resp2.history.extend([r, resp1])
+        return resp2
+
+
+# ------------------------------------------------------------------ EWS SOAP operations
+def ews_endpoint(host: str) -> str:
+    clean = (host or "").strip().rstrip("/")
+    if clean.startswith(("http://", "https://")):
+        return clean if clean.lower().endswith(".asmx") else f"{clean}/EWS/Exchange.asmx"
+    return f"https://{clean}/EWS/Exchange.asmx"
+
+
+def _post_ews(host: str, username: str, password: str, soap_xml: str, *, timeout: int) -> requests.Response:
+    url = ews_endpoint(host)
+    with requests.Session() as sess:
+        return sess.post(
+            url,
+            data=soap_xml.encode("utf-8"),
+            headers={"Content-Type": "text/xml; charset=utf-8"},
+            auth=HttpNtlmV2Auth(username, password),
+            timeout=timeout,
+        )
+
+
+def _parse_ews_response(xml_text: str) -> tuple[bool, str, str]:
+    """Return (ok, message_code_or_error, item_id)."""
+    try:
+        root = ET.fromstring(xml_text)  # noqa: S314 — trusted HTTPS response from configured Exchange server
+    except ET.ParseError:
+        return False, xml_text[:250], ""
+
+    for elem in root.iter():
+        if elem.tag.endswith("ResponseMessage"):
+            cls = elem.attrib.get("ResponseClass", "")
+            code = ""
+            msg = ""
+            item_id = ""
+            for child in elem.iter():
+                if child.tag.endswith("ResponseCode") and child.text:
+                    code = child.text.strip()
+                elif child.tag.endswith("MessageText") and child.text:
+                    msg = child.text.strip()
+                elif child.tag.endswith("ItemId") and child.attrib.get("Id"):
+                    item_id = child.attrib["Id"]
+            if cls == "Success":
+                return True, code or "NoError", item_id
+            return False, f"{code}: {msg}".strip(": "), ""
+    return False, xml_text[:250], ""
+
+
+def check_ews_connection(host: str, username: str, password: str) -> dict:
+    """Verify Exchange EWS reachability and NTLMv2 authentication over HTTPS 443."""
+    if not (host and username and password):
+        return {
+            "ok": False,
+            "provider": "ews",
+            "detail": (
+                "Chưa cấu hình đủ máy chủ, tài khoản và mật khẩu Exchange "
+                "(chế độ mô phỏng: thư không được gửi đi)."
+            ),
+        }
+    soap = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<soap:Envelope xmlns:soap="{_SOAP_NS}" xmlns:t="{_T_NS}" xmlns:m="{_M_NS}">'
+        "<soap:Body><m:GetFolder>"
+        "<m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape>"
+        '<m:FolderIds><t:DistinguishedFolderId Id="sentitems"/></m:FolderIds>'
+        "</m:GetFolder></soap:Body></soap:Envelope>"
+    )
+    try:
+        resp = _post_ews(host, username, password, soap, timeout=EWS_CHECK_TIMEOUT)
+    except requests.RequestException as exc:
+        return {
+            "ok": False,
+            "provider": "ews",
+            "detail": f"Không kết nối được Exchange EWS ({ews_endpoint(host)}): {exc}",
+        }
+    if resp.status_code == 401:
+        return {
+            "ok": False,
+            "provider": "ews",
+            "detail": (
+                "Đăng nhập Exchange EWS thất bại (401): sai tài khoản (VD: rox\\training) hoặc mật khẩu."
+            ),
+        }
+    if resp.status_code >= 400:
+        return {
+            "ok": False,
+            "provider": "ews",
+            "detail": f"Exchange EWS trả lỗi HTTP {resp.status_code}: {resp.text[:200]}",
+        }
+    ok, detail, _ = _parse_ews_response(resp.text)
+    if ok:
+        return {
+            "ok": True,
+            "provider": "ews",
+            "detail": f"Đăng nhập Exchange EWS (HTTPS 443) thành công ({host} · {username}).",
+        }
+    return {"ok": False, "provider": "ews", "detail": f"Exchange EWS từ chối: {detail}"}
+
+
+def _mailboxes_xml(addresses: list[str]) -> str:
+    return "".join(
+        f"<t:Mailbox><t:EmailAddress>{xml_escape(a)}</t:EmailAddress></t:Mailbox>" for a in addresses
+    )
+
+
+def send_ews_email(
+    *,
+    host: str,
+    username: str,
+    password: str,
+    to: str,
+    subject: str,
+    html: str,
+    cc: list[str] | None = None,
+    bcc: list[str] | None = None,
+    reply_to: str = "",
+    attachments: list[dict] | None = None,
+    headers: dict[str, str] | None = None,
+) -> str:
+    """Send an HTML email via Exchange EWS CreateItem (HTTPS 443, NTLMv2). Raises ValueError on error."""
+    ext_props = ""
+    for h_name, h_val in (headers or {}).items():
+        if not (h_name and h_val):
+            continue
+        ext_props += (
+            "<t:ExtendedProperty>"
+            '<t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" '
+            f'PropertyName="{xml_escape(h_name)}" PropertyType="String"/>'
+            f"<t:Value>{xml_escape(h_val)}</t:Value>"
+            "</t:ExtendedProperty>"
+        )
+
+    att_xml = ""
+    if attachments:
+        items = []
+        for a in attachments:
+            b64 = base64.b64encode(a["content"]).decode("ascii")
+            ct = xml_escape(str(a.get("content_type") or "application/octet-stream"))
+            items.append(
+                "<t:FileAttachment>"
+                f"<t:Name>{xml_escape(a['filename'])}</t:Name>"
+                f"<t:ContentType>{ct}</t:ContentType>"
+                f"<t:Content>{b64}</t:Content>"
+                "</t:FileAttachment>"
+            )
+        att_xml = f"<t:Attachments>{''.join(items)}</t:Attachments>"
+
+    cc_xml = f"<t:CcRecipients>{_mailboxes_xml(cc)}</t:CcRecipients>" if cc else ""
+    bcc_xml = f"<t:BccRecipients>{_mailboxes_xml(bcc)}</t:BccRecipients>" if bcc else ""
+    reply_xml = f"<t:ReplyTo>{_mailboxes_xml([reply_to])}</t:ReplyTo>" if reply_to else ""
+
+    soap = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<soap:Envelope xmlns:soap="{_SOAP_NS}" xmlns:t="{_T_NS}" xmlns:m="{_M_NS}">'
+        "<soap:Body>"
+        '<m:CreateItem MessageDisposition="SendAndSaveCopy">'
+        "<m:Items><t:Message>"
+        f"<t:Subject>{xml_escape(subject)}</t:Subject>"
+        f'<t:Body BodyType="HTML">{xml_escape(html)}</t:Body>'
+        f"{att_xml}"
+        f"{ext_props}"
+        f"<t:ToRecipients>{_mailboxes_xml([to])}</t:ToRecipients>"
+        f"{cc_xml}{bcc_xml}{reply_xml}"
+        "</t:Message></m:Items>"
+        "</m:CreateItem>"
+        "</soap:Body></soap:Envelope>"
+    )
+
+    try:
+        resp = _post_ews(host, username, password, soap, timeout=EWS_TIMEOUT)
+    except requests.RequestException as exc:
+        raise ValueError(f"Không kết nối được Exchange EWS ({host}): {exc}") from exc
+
+    if resp.status_code == 401:
+        raise ValueError("Đăng nhập Exchange EWS thất bại (401): kiểm tra tài khoản và mật khẩu.")
+    if resp.status_code >= 400:
+        raise ValueError(f"Exchange EWS trả lỗi HTTP {resp.status_code}: {resp.text[:250]}")
+
+    ok, detail, item_id = _parse_ews_response(resp.text)
+    if not ok:
+        raise ValueError(f"Exchange EWS từ chối gửi thư: {detail}")
+
+    if item_id:
+        return f"ews:{hashlib.sha256(item_id.encode()).hexdigest()[:24]}"
+    return f"ews:{os.urandom(12).hex()}"

@@ -11,7 +11,7 @@ export function isLiveEmailEnabled(): boolean {
 }
 
 // ------------------------------------------------------------------ settings (GET/PUT /staff/emails/settings/)
-export type EmailProvider = 'resend' | 'smtp';
+export type EmailProvider = 'resend' | 'smtp' | 'ews';
 
 export interface EmailSettings {
   provider: EmailProvider;
@@ -55,7 +55,7 @@ export interface EmailSettingsResponse {
   canEdit: boolean;
   provider: EmailProvider;
   fallbackEnabled: boolean;
-  providersReady: { resend: boolean; smtp: boolean };
+  providersReady: { resend: boolean; smtp: boolean; ews: boolean };
   settings: EmailSettings;
   defaults: EmailSettings;
   secrets: {

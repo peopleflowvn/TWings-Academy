@@ -192,7 +192,9 @@ class SystemHealthView(APIView):
         last_mail = EmailLog.objects.order_by("-created_at").first()
         mail_provider = email_config.active_provider()
         mail_live = email_config.is_live()
-        provider_label = "SMTP" if mail_provider == "smtp" else "Resend"
+        provider_label = (
+            "Exchange EWS" if mail_provider == "ews" else ("SMTP" if mail_provider == "smtp" else "Resend")
+        )
         add(
             "email",
             f"Email ({provider_label})",

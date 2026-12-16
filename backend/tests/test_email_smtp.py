@@ -316,7 +316,7 @@ def test_quick_test_send_endpoint_supports_provider_override(staff_client, setti
 
     admin = staff_client(Role.SUPER_ADMIN)
     settings_res = admin.get("/api/v1/staff/emails/settings/").json()
-    assert settings_res["providersReady"] == {"resend": True, "smtp": True}
+    assert settings_res["providersReady"] == {"resend": True, "smtp": True, "ews": True}
 
     res_resend = admin.post(
         "/api/v1/staff/emails/test-send/",
@@ -337,3 +337,76 @@ def test_quick_test_send_endpoint_supports_provider_override(staff_client, setti
     assert res_smtp.json()["status"] == "sent"
     assert res_smtp.json()["provider"] == "smtp"
     assert len(smtp_called) == 1
+
+
+def test_ews_md4_rfc_vectors_and_send_soap(staff_client, monkeypatch):
+    from apps.notifications import ews
+
+    # RFC 1320 standard MD4 test vectors
+    assert ews._md4(b"").hex() == "31d6cfe0d16ae931b73c59d7e0c089c0"
+    assert ews._md4(b"abc").hex() == "a448017aaf21d8525fc10ae87aa6729d"
+
+    # NTLMv2 Type 1 & Type 3 generation
+    t1 = ews._ntlm_type1()
+    assert t1.startswith(b"NTLMSSP\x00")
+    fake_t2 = (
+        b"NTLMSSP\x00"
+        + b"\x02\x00\x00\x00"
+        + b"\x00" * 12
+        + b"\x01\x02\x03\x04\x05\x06\x07\x08"
+        + b"\x00" * 16
+    )
+    t3 = ews._ntlm_type3(fake_t2, "rox", "training", "secret")
+    assert t3.startswith(b"NTLMSSP\x00\x03\x00\x00\x00")
+
+    captured = {}
+
+    class FakeResp:
+        status_code = 200
+        text = (
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+            '<s:Body><m:CreateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">'
+            '<m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success">'
+            "<m:ResponseCode>NoError</m:ResponseCode>"
+            '<m:Items><t:Message xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">'
+            '<t:ItemId Id="AAMkAG-test-id-123"/>'
+            "</t:Message></m:Items></m:CreateItemResponseMessage></m:ResponseMessages>"
+            "</m:CreateItemResponse></s:Body></s:Envelope>"
+        )
+
+    def fake_post_ews(host, username, password, soap_xml, *, timeout):
+        captured["host"] = host
+        captured["username"] = username
+        captured["soap"] = soap_xml
+        return FakeResp()
+
+    monkeypatch.setattr(ews, "_post_ews", fake_post_ews)
+
+    config.save(
+        {
+            "provider": "ews",
+            "smtp_host": "email.tnginter.com",
+            "smtp_username": r"rox\training",
+        },
+        secrets={"smtp_password": "secret"},
+    )
+    msg_id = resend.send_email(
+        to="hocvien@example.com",
+        subject="Chào mừng",
+        html="<p>Xin chào</p>",
+        idempotency_key="ews-1",
+        headers={"List-Unsubscribe": "<https://twings.edu.vn/unsub>"},
+        attachments=[
+            {"filename": "lich.ics", "content": b"BEGIN:VCALENDAR", "content_type": "text/calendar"}
+        ],
+    )
+    assert msg_id and msg_id.startswith("ews:")
+    assert captured["host"] == "email.tnginter.com"
+    assert captured["username"] == r"rox\training"
+    assert "hocvien@example.com" in captured["soap"]
+    assert "List-Unsubscribe" in captured["soap"]
+    assert "lich.ics" in captured["soap"]
+
+    admin = staff_client(Role.SUPER_ADMIN)
+    chk = admin.post("/api/v1/staff/emails/settings/check/", {"provider": "ews"}, format="json")
+    assert chk.status_code == 200 and chk.json()["ok"] is True and chk.json()["provider"] == "ews"

@@ -170,7 +170,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
           text: 'Chế độ mô phỏng: kênh được chọn chưa cấu hình đủ thông tin đăng nhập (chưa gửi thật).'
         });
       } else {
-        const ch = res.provider === 'smtp' ? 'SMTP' : 'Resend';
+        const ch = res.provider === 'ews' ? 'Exchange EWS (443)' : res.provider === 'smtp' ? 'SMTP' : 'Resend';
         setTestResult({
           tone: 'ok',
           text: `Đã gửi email thử thành công tới ${testTo.trim()} qua ${ch}${res.messageId ? ` (ID: ${res.messageId})` : ''}.`
@@ -284,7 +284,35 @@ export const CMSEmailSettingsPanel: React.FC = () => {
 
             <div className="space-y-2">
               <div className="text-[11px] font-bold text-slate-600">Chọn kênh ưu tiên mặc định:</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    set('provider', 'ews');
+                    setConfigTab('ews');
+                    setCheck(null);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
+                    form.provider === 'ews'
+                      ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-bold text-xs">
+                      {form.provider === 'ews' ? '★ ' : ''}Exchange EWS (443)
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        data.providersReady?.ews ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {data.providersReady?.ews ? 'Sẵn sàng' : 'Chưa cấu hình'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">Qua HTTPS 443 (không bị chặn cổng 587)</div>
+                </button>
                 <button
                   type="button"
                   disabled={!canEdit}
@@ -294,14 +322,14 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                     setCheck(null);
                   }}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
-                    form.provider !== 'smtp'
+                    form.provider === 'resend'
                       ? 'border-indigo-500 bg-indigo-50/70 text-indigo-900'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="font-bold text-xs">
-                      {form.provider !== 'smtp' ? '★ ' : ''}Resend API
+                      {form.provider === 'resend' ? '★ ' : ''}Resend API
                     </span>
                     <span
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
@@ -311,7 +339,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                       {data.providersReady?.resend ? 'Sẵn sàng' : 'Chưa cấu hình'}
                     </span>
                   </div>
-                  <div className="text-[11px] opacity-80 mt-0.5">Theo dõi đã nhận / đã mở qua webhook</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">Webhook theo dõi mở / click</div>
                 </button>
                 <button
                   type="button"
@@ -327,9 +355,9 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="font-bold text-xs">
-                      {form.provider === 'smtp' ? '★ ' : ''}SMTP (Microsoft Exchange)
+                      {form.provider === 'smtp' ? '★ ' : ''}SMTP (587)
                     </span>
                     <span
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
@@ -339,7 +367,7 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                       {data.providersReady?.smtp ? 'Sẵn sàng' : 'Chưa cấu hình'}
                     </span>
                   </div>
-                  <div className="text-[11px] opacity-80 mt-0.5">Gửi trực tiếp qua hộp thư Exchange (email.tnginter.com)</div>
+                  <div className="text-[11px] opacity-80 mt-0.5">Office 365 / Gmail / SMTP mở 587</div>
                 </button>
               </div>
               <label className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-700 cursor-pointer">
@@ -351,13 +379,27 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                   onChange={(e) => set('fallbackEnabled', e.target.checked)}
                 />
                 <span>
-                  <strong>Tự động chuyển sang kênh dự phòng (Failover):</strong> nếu kênh ưu tiên ({form.provider === 'smtp' ? 'SMTP' : 'Resend'}) gặp lỗi hoặc hết hạn mức, hệ thống tự thử gửi tiếp bằng kênh còn lại ({form.provider === 'smtp' ? 'Resend' : 'SMTP'}).
+                  <strong>Tự động chuyển sang kênh dự phòng (Failover):</strong> nếu kênh ưu tiên gặp lỗi hoặc hết hạn mức, hệ thống tự thử gửi tiếp bằng kênh còn lại.
                 </span>
               </label>
             </div>
 
-            {/* Sub-tabs to configure BOTH Resend and SMTP independently */}
+            {/* Sub-tabs to configure BOTH Resend and Exchange (EWS / SMTP) independently */}
             <div className="flex items-center gap-1 border-b border-slate-200 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfigTab('ews');
+                  setCheck(null);
+                }}
+                className={`px-3 py-1.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+                  configTab === 'ews' || configTab === 'smtp'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Cấu hình Exchange (EWS 443 / SMTP)
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -372,23 +414,9 @@ export const CMSEmailSettingsPanel: React.FC = () => {
               >
                 Cấu hình Resend
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfigTab('smtp');
-                  setCheck(null);
-                }}
-                className={`px-3 py-1.5 text-xs font-bold border-b-2 transition cursor-pointer ${
-                  configTab === 'smtp'
-                    ? 'border-indigo-600 text-indigo-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                Cấu hình SMTP (Exchange)
-              </button>
             </div>
 
-            {configTab === 'smtp' ? (
+            {configTab === 'smtp' || configTab === 'ews' ? (
               <div className="space-y-4">
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600">
                   <strong>Microsoft Exchange:</strong> máy chủ <code className="font-mono">email.tnginter.com</code>, cổng{' '}
@@ -466,20 +494,31 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                 {errors.smtpUseSsl && <span className="text-[11px] text-red-600 block">{errors.smtpUseSsl}</span>}
                 {canEdit && (
                   <div className="space-y-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => runCheck('smtp')}
-                      disabled={checking}
-                      className="px-4 py-2 rounded-xl border border-indigo-300 text-indigo-700 font-bold flex items-center gap-2 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
-                    >
-                      {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
-                      Kiểm tra đăng nhập SMTP (đã lưu)
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => runCheck('ews')}
+                        disabled={checking}
+                        className="px-4 py-2 rounded-xl border border-indigo-400 bg-indigo-50 text-indigo-800 font-bold flex items-center gap-2 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                        Kiểm tra Exchange EWS (HTTPS 443)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runCheck('smtp')}
+                        disabled={checking}
+                        className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold flex items-center gap-2 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                      >
+                        {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                        Kiểm tra SMTP (587)
+                      </button>
+                    </div>
                     {check && (
                       <div className={`rounded-xl border p-3 space-y-1 ${check.ok ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>
                         <div className={`font-bold flex items-center gap-1.5 ${check.ok ? 'text-emerald-800' : 'text-red-800'}`}>
                           {check.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-                          {check.ok ? 'Kết nối SMTP thành công.' : 'Kết nối SMTP thất bại.'} {check.detail}
+                          {check.ok ? 'Kết nối thành công.' : 'Kết nối thất bại.'} {check.detail}
                         </div>
                       </div>
                     )}
@@ -598,7 +637,8 @@ export const CMSEmailSettingsPanel: React.FC = () => {
                     className={`${input} sm:col-span-3`}
                   >
                     <option value="auto">Theo kênh ưu tiên</option>
-                    <option value="smtp">Chỉ thử SMTP</option>
+                    <option value="ews">Chỉ thử Exchange EWS (443)</option>
+                    <option value="smtp">Chỉ thử SMTP (587)</option>
                     <option value="resend">Chỉ thử Resend</option>
                   </select>
                   <button

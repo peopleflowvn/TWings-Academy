@@ -18,7 +18,7 @@ from django.utils import timezone
 from apps.core.models import SiteConfig
 
 KEY = SiteConfig.KEY_EMAIL_SETTINGS
-PROVIDERS = ("resend", "smtp")
+PROVIDERS = ("resend", "smtp", "ews")
 SECRET_FIELDS = ("api_key", "webhook_secret", "smtp_password")
 
 DEFAULTS: dict = {
@@ -228,7 +228,7 @@ def smtp_settings() -> dict:
 
 
 def is_provider_ready(provider: str) -> bool:
-    if provider == "smtp":
+    if provider in ("smtp", "ews"):
         s = smtp_settings()
         return bool(s["host"] and s["username"] and s["password"])
     if provider == "resend":
@@ -241,8 +241,11 @@ def delivery_order(provider_override: str | None = None) -> list[str]:
     if provider_override in PROVIDERS:
         return [provider_override]
     primary = active_provider()
-    secondary = "smtp" if primary == "resend" else "resend"
-    return [primary, secondary] if fallback_enabled() else [primary]
+    if not fallback_enabled():
+        return [primary]
+    if primary == "resend":
+        return ["resend", "ews", "smtp"]
+    return [primary, "resend"]
 
 
 def is_live() -> bool:
@@ -298,7 +301,7 @@ def effective(brand: str = "twings", provider: str | None = None) -> dict:
     cfg, seo = stored(), _site_seo()
     corporate = brand == "corporate"
     use_provider = provider if provider in PROVIDERS else active_provider()
-    smtp_user = smtp_settings()["username"] if use_provider == "smtp" else ""
+    smtp_user = smtp_settings()["username"] if use_provider in ("smtp", "ews") else ""
     smtp_email = smtp_user if EMAIL_RE.match(smtp_user) else ""
     twings_address = cfg["from_address"] or smtp_email or _env_address(settings.RESEND_FROM_EMAIL)
     hotline = str(seo.get("hotline") or "").strip()

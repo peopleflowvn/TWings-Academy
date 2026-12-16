@@ -75,32 +75,9 @@ for host, port in targets:
 print(\"=== Django check_smtp_connection() ===\")
 print(resend.check_smtp_connection())
 
-print(\"=== Exchange EWS (HTTPS 443) probe ===\")
-import requests
-ews_url = f\"https://{sc[\"host\"] or \"email.tnginter.com\"}/EWS/Exchange.asmx\"
-try:
-    r0 = requests.get(ews_url, timeout=8)
-    print(\"GET EWS:\", r0.status_code, \"WWW-Authenticate:\", r0.headers.get(\"WWW-Authenticate\"))
-    if sc[\"username\"] and sc[\"password\"]:
-        soap = (
-            \"<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?>\"
-            \"<soap:Envelope xmlns:soap=\\\"http://schemas.xmlsoap.org/soap/envelope/\\\" \"
-            \"xmlns:t=\\\"http://schemas.microsoft.com/exchange/services/2006/types\\\" \"
-            \"xmlns:m=\\\"http://schemas.microsoft.com/exchange/services/2006/messages\\\">\"
-            \"<soap:Body><m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape>\"
-            \"<m:FolderIds><t:DistinguishedFolderId Id=\\\"sentitems\\\"/></m:FolderIds>\"
-            \"</m:GetFolder></soap:Body></soap:Envelope>\"
-        )
-        r1 = requests.post(
-            ews_url,
-            data=soap.encode(\"utf-8\"),
-            headers={\"Content-Type\": \"text/xml; charset=utf-8\"},
-            auth=(sc[\"username\"], sc[\"password\"]),
-            timeout=10,
-        )
-        print(\"POST EWS (Basic):\", r1.status_code, r1.text[:250].replace(\"\\n\", \" \"))
-except Exception as e:
-    print(\"EWS ERR:\", type(e).__name__, e)
+print(\"=== Exchange EWS (HTTPS 443, NTLMv2) check ===\")
+from apps.notifications import ews
+print(ews.check_ews_connection(sc[\"host\"] or \"email.tnginter.com\", sc[\"username\"], sc[\"password\"]))
 " || true'
     ;;
 
