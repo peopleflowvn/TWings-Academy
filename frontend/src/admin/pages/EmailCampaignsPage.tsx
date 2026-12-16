@@ -1,16 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlignCenter,
+  AlignLeft,
   BarChart3,
+  Bold,
   CheckCircle2,
+  Code2,
+  Copy,
   Eye,
+  Image as ImageIcon,
+  Italic,
+  LayoutTemplate,
+  Link2,
   Loader2,
   Mail,
+  Monitor,
   Pause,
   Plus,
   Save,
   Send,
+  Smartphone,
+  Sparkles,
   Trash2,
+  Underline,
   X
 } from 'lucide-react';
 import { useStaffCan } from '../../lib/lms';
@@ -21,6 +34,7 @@ import {
   CampaignReport,
   ContactTag,
   EmailCampaign,
+  MarketingTemplate,
   marketingApi
 } from '../../utils/marketingApi';
 
@@ -33,25 +47,216 @@ const STATUS_BADGE: Record<EmailCampaign['status'], { label: string; cls: string
   cancelled: { label: 'Đã hủy', cls: 'bg-red-50 text-red-700 border-red-200' }
 };
 
-const DEFAULT_BODY = `<h2 style="margin:0 0 10px 0;font-size:20px;color:#0F172A;">Chào {{first_name}},</h2>
-<p>TWings Academy vừa mở tuyển sinh đợt mới cho các khóa đào tạo thực chiến Tài chính – Ngân hàng.</p>
-<p>Mời bạn tham khảo các chương trình nổi bật dưới đây:</p>
-{{courses}}
-<p>Nếu cần tư vấn lộ trình phù hợp, hãy trả lời trực tiếp email này hoặc gọi hotline <strong>{{hotline}}</strong>.</p>`;
+const TEMPLATE_CATEGORY_LABEL: Record<MarketingTemplate['category'], string> = {
+  admission: 'Tuyển sinh & Khai giảng',
+  promo: 'Ưu đãi & Khóa học',
+  event: 'Hội thảo & Workshop',
+  referral: 'Giới thiệu học viên',
+  custom: 'Mẫu tự tạo'
+};
+
+const BUILTIN_IMAGES = [
+  { label: 'Banner đầu thư (MSB x TWings)', path: '{{site_url}}/images/email-marketing/header-tuyen-sinh-msb.jpg' },
+  { label: 'Banner chân thư (Liên hệ TWings)', path: '{{site_url}}/images/email-marketing/footer-twings-contact.jpg' },
+  { label: 'Nút ĐĂNG KÝ NGAY!', path: '{{site_url}}/images/email-marketing/btn-dang-ky-ngay.jpg' },
+  { label: 'Nút GIỚI THIỆU NGAY!', path: '{{site_url}}/images/email-marketing/btn-gioi-thieu-ngay.jpg' }
+];
+
+const VisualEmailEditor: React.FC<{
+  html: string;
+  onChange: (nextHtml: string) => void;
+  disabled?: boolean;
+}> = ({ html, onChange, disabled }) => {
+  const [mode, setMode] = useState<'visual' | 'html'>('visual');
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastHtmlRef = useRef<string>('');
+
+  const syncFromIframe = useCallback(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc) return;
+    const isFull = /<html\b/i.test(html);
+    const out = isFull ? `<!doctype html>\n${doc.documentElement.outerHTML}` : doc.body.innerHTML;
+    lastHtmlRef.current = out;
+    onChange(out);
+  }, [html, onChange]);
+
+  useEffect(() => {
+    if (mode !== 'visual') return;
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    if (lastHtmlRef.current === html && iframe.contentDocument?.body?.innerHTML) return;
+    const doc = iframe.contentDocument;
+    if (!doc) return;
+    const previewReady = html.replace(/\{\{\s*site_url\s*\}\}/g, window.location.origin);
+    doc.open();
+    doc.write(previewReady || '<p></p>');
+    doc.close();
+    if (doc.body) {
+      doc.body.contentEditable = disabled ? 'false' : 'true';
+      doc.body.style.outline = 'none';
+      const handler = () => {
+        const raw = /<html\b/i.test(html)
+          ? `<!doctype html>\n${doc.documentElement.outerHTML}`
+          : doc.body.innerHTML;
+        const normalized = raw.split(window.location.origin).join('{{site_url}}');
+        lastHtmlRef.current = normalized;
+        onChange(normalized);
+      };
+      doc.body.addEventListener('input', handler);
+      return () => doc.body?.removeEventListener('input', handler);
+    }
+  }, [mode, html, disabled, onChange]);
+
+  const exec = (cmd: string, value?: string) => {
+    if (disabled || mode !== 'visual') return;
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc) return;
+    doc.body.focus();
+    doc.execCommand(cmd, false, value);
+    syncFromIframe();
+  };
+
+  const insertImage = (src: string, alt: string) => {
+    if (disabled) return;
+    const snippet = `<p style="text-align:center;"><img src="${src}" alt="${alt}" style="max-width:100%;height:auto;border:0;"></p>`;
+    if (mode === 'html') {
+      onChange(`${html}\n${snippet}`);
+      return;
+    }
+    const resolved = src.replace(/\{\{\s*site_url\s*\}\}/g, window.location.origin);
+    exec('insertHTML', `<p style="text-align:center;"><img src="${resolved}" alt="${alt}" style="max-width:100%;height:auto;border:0;"></p>`);
+  };
+
+  const insertMergeTag = (tag: string) => {
+    if (disabled) return;
+    if (mode === 'html') {
+      onChange(`${html} ${tag}`);
+    } else {
+      exec('insertText', tag);
+    }
+  };
+
+  return (
+    <div className="border border-slate-300 rounded-2xl overflow-hidden bg-white">
+      <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMode('visual')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+              mode === 'visual' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Sparkles className="w-3 h-3" /> Trực quan (Mailchimp)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('html')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+              mode === 'html' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Code2 className="w-3 h-3" /> Mã HTML
+          </button>
+        </div>
+
+        {!disabled && mode === 'visual' && (
+          <div className="flex items-center gap-1">
+            <button type="button" title="Đậm" onClick={() => exec('bold')} className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"><Bold className="w-3.5 h-3.5" /></button>
+            <button type="button" title="Nghiêng" onClick={() => exec('italic')} className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"><Italic className="w-3.5 h-3.5" /></button>
+            <button type="button" title="Gạch chân" onClick={() => exec('underline')} className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"><Underline className="w-3.5 h-3.5" /></button>
+            <button type="button" title="Căn trái" onClick={() => exec('justifyLeft')} className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"><AlignLeft className="w-3.5 h-3.5" /></button>
+            <button type="button" title="Căn giữa" onClick={() => exec('justifyCenter')} className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"><AlignCenter className="w-3.5 h-3.5" /></button>
+            <button
+              type="button"
+              title="Chèn liên kết"
+              onClick={() => {
+                const url = window.prompt('Nhập đường dẫn (https://...):', 'https://twings.edu.vn/khoa-hoc');
+                if (url) exec('createLink', url);
+              }}
+              className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Chèn ảnh từ URL"
+              onClick={() => {
+                const url = window.prompt('Nhập URL hình ảnh (https://...):');
+                if (url) insertImage(url, 'TWings Academy');
+              }}
+              className="p-1.5 rounded hover:bg-slate-200 cursor-pointer"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!disabled && (
+        <div className="bg-slate-50/70 border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+          <span className="font-bold text-slate-500">Chèn biến:</span>
+          {['{{first_name}}', '{{full_name}}', '{{area}}', '{{courses}}'].map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => insertMergeTag(tag)}
+              className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-slate-700 hover:bg-indigo-50 cursor-pointer"
+            >
+              {tag}
+            </button>
+          ))}
+          <span className="font-bold text-slate-500 ml-2">Ảnh sẵn có:</span>
+          {BUILTIN_IMAGES.map((img) => (
+            <button
+              key={img.path}
+              type="button"
+              onClick={() => insertImage(img.path, img.label)}
+              className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+            >
+              + {img.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === 'visual' ? (
+        <iframe
+          ref={iframeRef}
+          title="Trình biên tập email trực quan"
+          className="w-full h-[540px] bg-slate-100 border-0"
+        />
+      ) : (
+        <textarea
+          rows={20}
+          disabled={disabled}
+          value={html}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full p-3 font-mono text-xs border-0 focus:outline-none disabled:bg-slate-100"
+        />
+      )}
+    </div>
+  );
+};
 
 export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses }) => {
   const canEdit = useStaffCan('marketing.campaign_edit');
   const canSend = useStaffCan('marketing.campaign_send');
 
+  const [subTab, setSubTab] = useState<'campaigns' | 'templates'>('campaigns');
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
+  const [templates, setTemplates] = useState<MarketingTemplate[]>([]);
   const [lists, setLists] = useState<AudienceList[]>([]);
   const [tags, setTags] = useState<ContactTag[]>([]);
   const [loading, setLoading] = useState(true);
+
   const [active, setActive] = useState<EmailCampaign | null>(null);
+  const [activeTemplate, setActiveTemplate] = useState<MarketingTemplate | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [previewHtml, setPreviewHtml] = useState('');
   const [previewSubject, setPreviewSubject] = useState('');
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [testEmail, setTestEmail] = useState('');
   const [testing, setTesting] = useState(false);
   const [sending, setSending] = useState(false);
@@ -66,16 +271,18 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cRes, lRes, tRes] = await Promise.all([
+      const [cRes, tplRes, lRes, tRes] = await Promise.all([
         marketingApi.listCampaigns(),
+        marketingApi.listTemplates(),
         marketingApi.listAudienceLists(),
         marketingApi.listTags()
       ]);
       setCampaigns(cRes.results);
+      setTemplates(tplRes);
       setLists(lRes);
       setTags(tRes);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Không tải được danh sách chiến dịch');
+      notify('error', err instanceof Error ? err.message : 'Không tải được dữ liệu Email Marketing');
     } finally {
       setLoading(false);
     }
@@ -85,30 +292,36 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
     loadAll();
   }, [loadAll]);
 
-  const handleCreate = async () => {
+  const handleCreateFromTemplate = async (tpl?: MarketingTemplate) => {
     try {
-      const created = await marketingApi.createCampaign({
-        name: `Chiến dịch khóa học ${new Date().toLocaleDateString('vi-VN')}`,
-        subject: 'Mở đăng ký khóa học thực chiến Ngân hàng | TWings Academy',
-        previewText: 'Ưu đãi học phí & lịch khai giảng mới nhất',
-        htmlBody: DEFAULT_BODY,
-        brand: 'twings',
-        excludeEnrolledFeatured: true
-      });
+      const created = tpl
+        ? await marketingApi.createCampaignFromTemplate(tpl.id)
+        : await marketingApi.createCampaign({
+            name: `Chiến dịch khóa học ${new Date().toLocaleDateString('vi-VN')}`,
+            subject: 'Mở đăng ký khóa học thực chiến Ngân hàng | TWings Academy',
+            previewText: 'Ưu đãi học phí & lịch khai giảng mới nhất',
+            htmlBody: templates[0]?.htmlBody || '<p>Chào {{first_name}},</p>{{courses}}',
+            brand: 'twings',
+            excludeEnrolledFeatured: true
+          });
       await loadAll();
+      setSubTab('campaigns');
+      setActiveTemplate(null);
       setActive(created);
-      notify('ok', 'Đã tạo chiến dịch bản nháp.');
+      setPreviewHtml('');
+      notify('ok', `Đã tạo chiến dịch nháp “${created.name}”.`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Không tạo được chiến dịch');
     }
   };
 
-  const handleSave = async () => {
+  const handleSaveCampaign = async () => {
     if (!active) return;
     setSaving(true);
     try {
       const updated = await marketingApi.updateCampaign(active.id, {
         name: active.name,
+        template: active.template,
         subject: active.subject,
         previewText: active.previewText,
         htmlBody: active.htmlBody,
@@ -131,17 +344,63 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
     }
   };
 
-  const handlePreview = async () => {
+  const handlePreviewCampaign = async () => {
     if (!active) return;
     try {
-      if (canEdit && (active.status === 'draft' || active.status === 'scheduled' || active.status === 'paused')) {
-        await handleSave();
+      if (canEdit && ['draft', 'scheduled', 'paused'].includes(active.status)) {
+        await handleSaveCampaign();
       }
       const res = await marketingApi.previewCampaign(active.id);
       setPreviewSubject(res.subject);
       setPreviewHtml(res.html);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Không xem trước được');
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!activeTemplate) return;
+    setSaving(true);
+    try {
+      const updated = await marketingApi.updateTemplate(activeTemplate.id, {
+        name: activeTemplate.name,
+        category: activeTemplate.category,
+        description: activeTemplate.description,
+        subject: activeTemplate.subject,
+        previewText: activeTemplate.previewText,
+        htmlBody: activeTemplate.htmlBody,
+        brand: activeTemplate.brand
+      });
+      setActiveTemplate(updated);
+      await loadAll();
+      const prev = await marketingApi.previewTemplate(updated.id);
+      setPreviewSubject(prev.subject);
+      setPreviewHtml(prev.html);
+      notify('ok', 'Đã lưu mẫu email.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Không lưu được mẫu email');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateTemplate = async () => {
+    try {
+      const created = await marketingApi.createTemplate({
+        name: `Mẫu Email mới ${new Date().toLocaleDateString('vi-VN')}`,
+        category: 'custom',
+        description: 'Mẫu email marketing tự biên tập',
+        subject: 'Thông tin khóa học mới từ TWings Academy',
+        previewText: '',
+        htmlBody: templates[0]?.htmlBody || '<p>Chào {{first_name}},</p>{{courses}}',
+        brand: 'twings'
+      });
+      await loadAll();
+      setActiveTemplate(created);
+      setPreviewHtml('');
+      notify('ok', 'Đã tạo mẫu email mới.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Không tạo được mẫu mới');
     }
   };
 
@@ -167,7 +426,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
     if (!active) return;
     if (
       !window.confirm(
-        `Gửi chiến dịch “${active.name}” tới khoảng ${active.estimatedRecipients} người nhận hợp lệ? (Hệ thống tự động loại người đã hủy đăng ký và gắn link Unsubscribe 1-click.)`
+        `Gửi chiến dịch “${active.name}” tới khoảng ${active.estimatedRecipients} người nhận hợp lệ? (Tự động loại người đã hủy đăng ký và gắn link Unsubscribe 1-click.)`
       )
     ) {
       return;
@@ -192,33 +451,75 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
 
   return (
     <div className="space-y-5">
+      {/* Header */}
       <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
             <Mail className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Chiến dịch Email Marketing</h2>
+            <h2 className="text-lg font-bold text-slate-900">Chiến dịch Email Marketing &amp; Thư viện Mẫu</h2>
             <p className="text-xs text-slate-500">
-              Soạn thư quảng cáo khóa học, chọn nhóm data tiềm năng, tự động gắn UTM + theo dõi lượt click &amp; link hủy đăng ký 1-click.
+              Biên tập trực quan như Mailchimp, chọn mẫu sẵn có (MSB Khóa 09, Catalog khóa học, Giới thiệu học viên…), gửi hàng loạt và theo dõi click/UTM.
             </p>
           </div>
         </div>
         {canEdit && (
-          <button
-            type="button"
-            onClick={handleCreate}
-            className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Tạo chiến dịch mới
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {subTab === 'templates' ? (
+              <button
+                type="button"
+                onClick={handleCreateTemplate}
+                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Tạo mẫu mới
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleCreateFromTemplate(templates[0])}
+                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Tạo chiến dịch mới
+              </button>
+            )}
+          </div>
         )}
+      </div>
+
+      {/* Sub-tabs */}
+      <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('campaigns');
+            setActiveTemplate(null);
+          }}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+            subTab === 'campaigns' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Send className="w-3.5 h-3.5" /> Chiến dịch Email ({campaigns.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('templates');
+            setActive(null);
+          }}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+            subTab === 'templates' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <LayoutTemplate className="w-3.5 h-3.5" /> Thư viện mẫu Email ({templates.length})
+        </button>
       </div>
 
       {toast && (
         <div
-          className={`text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center justify-between shadow-sm ${toast.tone === 'ok' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
-            }`}
+          className={`text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center justify-between shadow-sm ${
+            toast.tone === 'ok' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+          }`}
         >
           <span className="flex items-center gap-2">
             {toast.tone === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
@@ -228,10 +529,219 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
         </div>
       )}
 
-      {active ? (
-        /* Campaign Editor & Preview */
+      {/* ==================== TAB 2: TEMPLATES ==================== */}
+      {subTab === 'templates' ? (
+        activeTemplate ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTemplate(null);
+                  setPreviewHtml('');
+                }}
+                className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                ← Quay lại Thư viện mẫu
+              </button>
+              <div className="flex gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => handleCreateFromTemplate(activeTemplate)}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Dùng mẫu này tạo chiến dịch
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-7 bg-white rounded-3xl border border-slate-200 p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Tên mẫu</label>
+                    <input
+                      disabled={!canEdit}
+                      value={activeTemplate.name}
+                      onChange={(e) => setActiveTemplate({ ...activeTemplate, name: e.target.value })}
+                      className="w-full p-2.5 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Phân loại</label>
+                    <select
+                      disabled={!canEdit}
+                      value={activeTemplate.category}
+                      onChange={(e) =>
+                        setActiveTemplate({
+                          ...activeTemplate,
+                          category: e.target.value as MarketingTemplate['category']
+                        })
+                      }
+                      className="w-full p-2.5 border border-slate-300 rounded-xl bg-white"
+                    >
+                      {Object.entries(TEMPLATE_CATEGORY_LABEL).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1">Tiêu đề email mặc định (Subject)</label>
+                    <input
+                      disabled={!canEdit}
+                      value={activeTemplate.subject}
+                      onChange={(e) => setActiveTemplate({ ...activeTemplate, subject: e.target.value })}
+                      className="w-full p-2.5 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1">Mô tả ngắn</label>
+                    <input
+                      disabled={!canEdit}
+                      value={activeTemplate.description}
+                      onChange={(e) => setActiveTemplate({ ...activeTemplate, description: e.target.value })}
+                      className="w-full p-2.5 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <VisualEmailEditor
+                  html={activeTemplate.htmlBody}
+                  onChange={(htmlBody) => setActiveTemplate({ ...activeTemplate, htmlBody })}
+                  disabled={!canEdit}
+                />
+
+                {canEdit && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={handleSaveTemplate}
+                      className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" /> {saving ? 'Đang lưu…' : 'Lưu mẫu email'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="xl:col-span-5 bg-white rounded-3xl border border-slate-200 p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900">Xem trước mẫu</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice('desktop')}
+                      className={`p-1.5 rounded-lg cursor-pointer ${previewDevice === 'desktop' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400'}`}
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice('mobile')}
+                      className={`p-1.5 rounded-lg cursor-pointer ${previewDevice === 'mobile' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400'}`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className={previewDevice === 'mobile' ? 'max-w-[375px] mx-auto' : ''}>
+                  <SandboxedHtmlPreview
+                    html={
+                      previewHtml ||
+                      activeTemplate.htmlBody.replace(/\{\{\s*site_url\s*\}\}/g, window.location.origin)
+                    }
+                    className="w-full h-[640px] border border-slate-200 rounded-2xl"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {templates.map((tpl) => (
+              <div key={tpl.id} className="bg-white rounded-3xl border border-slate-200 p-5 flex flex-col justify-between gap-4 shadow-2xs">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                      {TEMPLATE_CATEGORY_LABEL[tpl.category]}
+                    </span>
+                    {tpl.isBuiltin && (
+                      <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                        Mẫu chuẩn
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-900">{tpl.name}</h3>
+                  <p className="text-xs text-slate-500">{tpl.description || tpl.subject}</p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs">
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setActiveTemplate(tpl);
+                        try {
+                          const p = await marketingApi.previewTemplate(tpl.id);
+                          setPreviewSubject(p.subject);
+                          setPreviewHtml(p.html);
+                        } catch {
+                          setPreviewHtml('');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                    >
+                      Biên tập mẫu
+                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await marketingApi.duplicateTemplate(tpl.id);
+                          await loadAll();
+                          notify('ok', 'Đã nhân bản mẫu email.');
+                        }}
+                        className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                        title="Nhân bản mẫu"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {canEdit && !tpl.isBuiltin && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Xóa mẫu “${tpl.name}”?`)) return;
+                          await marketingApi.deleteTemplate(tpl.id);
+                          loadAll();
+                        }}
+                        className="p-1.5 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 cursor-pointer"
+                        title="Xóa mẫu"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => handleCreateFromTemplate(tpl)}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 cursor-pointer"
+                    >
+                      Dùng tạo chiến dịch →
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : active ? (
+        /* ==================== TAB 1: CAMPAIGN EDITOR ==================== */
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
@@ -242,9 +752,38 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
             >
               ← Quay lại danh sách chiến dịch
             </button>
-            <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${STATUS_BADGE[active.status].cls}`}>
-              {STATUS_BADGE[active.status].label}
-            </span>
+            <div className="flex items-center gap-2">
+              {isEditable && templates.length > 0 && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const tpl = templates.find((t) => t.id === e.target.value);
+                    if (!tpl) return;
+                    if (!window.confirm(`Áp dụng mẫu “${tpl.name}” sẽ thay thế nội dung hiện tại. Tiếp tục?`)) {
+                      e.target.value = '';
+                      return;
+                    }
+                    setActive({
+                      ...active,
+                      template: tpl.id,
+                      subject: tpl.subject || active.subject,
+                      previewText: tpl.previewText || active.previewText,
+                      htmlBody: tpl.htmlBody
+                    });
+                    e.target.value = '';
+                  }}
+                  className="px-3 py-1.5 border border-indigo-200 rounded-xl text-xs bg-indigo-50 text-indigo-800 font-bold"
+                >
+                  <option value="">Đổi sang mẫu có sẵn…</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              )}
+              <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${STATUS_BADGE[active.status].cls}`}>
+                {STATUS_BADGE[active.status].label}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -310,13 +849,19 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                           type="button"
                           disabled={!isEditable}
                           onClick={() => setActive({ ...active, targetListIds: toggleId(active.targetListIds, l.id) })}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${picked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200'
-                            }`}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                            picked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
                         >
                           {l.name} ({l.subscribedCount})
                         </button>
                       );
                     })}
+                    {!lists.length && (
+                      <span className="text-[11px] text-amber-700">
+                        Chưa có danh sách nào — hãy vào mục <strong>Kho data tiềm năng</strong> để import Excel/CSV trước.
+                      </span>
+                    )}
                   </div>
                 </div>
                 {tags.length > 0 && (
@@ -331,8 +876,9 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                             type="button"
                             disabled={!isEditable}
                             onClick={() => setActive({ ...active, targetTagIds: toggleId(active.targetTagIds, t.id) })}
-                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${picked ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-700 border-slate-200'
-                              }`}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                              picked ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-700 border-slate-200'
+                            }`}
                           >
                             #{t.name} ({t.contactCount})
                           </button>
@@ -345,8 +891,10 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
 
               {/* Featured Courses */}
               <div className="border-t border-slate-100 pt-4 space-y-2">
-                <div className="font-bold text-slate-900">2. Khóa học quảng bá (tự chèn thẻ khóa học vào <code>{'{{courses}}'}</code>)</div>
-                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                <div className="font-bold text-slate-900">
+                  2. Khóa học quảng bá (tự chèn thẻ khóa học vào <code>{'{{courses}}'}</code> nếu dùng)
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                   {courses.filter((c) => c.status === 'published').map((c) => {
                     const picked = active.featuredCourseIds.includes(c.id);
                     return (
@@ -355,8 +903,9 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                         type="button"
                         disabled={!isEditable}
                         onClick={() => setActive({ ...active, featuredCourseIds: toggleId(active.featuredCourseIds, c.id) })}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${picked ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-700 border-slate-200'
-                          }`}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                          picked ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
                       >
                         {c.title}
                       </button>
@@ -370,34 +919,17 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                     checked={active.excludeEnrolledFeatured}
                     onChange={(e) => setActive({ ...active, excludeEnrolledFeatured: e.target.checked })}
                   />
-                  Tự động loại trừ học viên đã đóng phí các khóa học trên
+                  Tự động loại trừ học viên đã đóng phí các khóa học đã chọn
                 </label>
               </div>
 
-              {/* Body */}
+              {/* Visual + HTML Editor */}
               <div className="border-t border-slate-100 pt-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-900">3. Nội dung HTML</span>
-                  <div className="flex flex-wrap gap-1">
-                    {['{{full_name}}', '{{first_name}}', '{{area}}', '{{courses}}'].map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        disabled={!isEditable}
-                        onClick={() => setActive({ ...active, htmlBody: `${active.htmlBody} ${tag}` })}
-                        className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] hover:bg-slate-200 cursor-pointer"
-                      >
-                        {tag}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <textarea
-                  rows={10}
+                <div className="font-bold text-slate-900">3. Biên tập nội dung email (Trực quan / HTML)</div>
+                <VisualEmailEditor
+                  html={active.htmlBody}
+                  onChange={(htmlBody) => setActive({ ...active, htmlBody })}
                   disabled={!isEditable}
-                  value={active.htmlBody}
-                  onChange={(e) => setActive({ ...active, htmlBody: e.target.value })}
-                  className="w-full p-3 border border-slate-300 rounded-xl font-mono text-xs disabled:bg-slate-100"
                 />
               </div>
 
@@ -408,7 +940,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={handleSave}
+                      onClick={handleSaveCampaign}
                       className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Save className="w-3.5 h-3.5" /> {saving ? 'Đang lưu…' : 'Lưu bản nháp'}
@@ -416,7 +948,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                   )}
                   <button
                     type="button"
-                    onClick={handlePreview}
+                    onClick={handlePreviewCampaign}
                     className="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" /> Xem trước
@@ -476,22 +1008,42 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
               )}
 
               <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-2">
-                <div className="text-xs font-bold text-slate-900">
-                  Xem trước email {previewSubject && <span className="font-normal text-slate-500">· {previewSubject}</span>}
-                </div>
-                {previewHtml ? (
-                  <SandboxedHtmlPreview html={previewHtml} className="w-full h-[540px] border border-slate-200 rounded-2xl" />
-                ) : (
-                  <div className="h-[320px] rounded-2xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
-                    Bấm “Xem trước” để hiển thị khung email &amp; thẻ khóa học.
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900 truncate">
+                    Xem trước {previewSubject && <span className="font-normal text-slate-500">· {previewSubject}</span>}
+                  </span>
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice('desktop')}
+                      className={`p-1.5 rounded-lg cursor-pointer ${previewDevice === 'desktop' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400'}`}
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice('mobile')}
+                      className={`p-1.5 rounded-lg cursor-pointer ${previewDevice === 'mobile' ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400'}`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                )}
+                </div>
+                <div className={previewDevice === 'mobile' ? 'max-w-[375px] mx-auto' : ''}>
+                  <SandboxedHtmlPreview
+                    html={
+                      previewHtml ||
+                      active.htmlBody.replace(/\{\{\s*site_url\s*\}\}/g, window.location.origin)
+                    }
+                    className="w-full h-[640px] border border-slate-200 rounded-2xl"
+                  />
+                </div>
               </div>
             </div>
           </div>
         </div>
       ) : (
-        /* Campaign List */
+        /* ==================== TAB 1: CAMPAIGN LIST ==================== */
         <div className="bg-white rounded-3xl border border-slate-200 p-5">
           {loading ? (
             <div className="py-12 text-center text-xs text-slate-500">
@@ -499,7 +1051,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
             </div>
           ) : !campaigns.length ? (
             <div className="py-12 text-center text-xs text-slate-500">
-              Chưa có chiến dịch Email Marketing nào. Bấm <strong>Tạo chiến dịch mới</strong> để bắt đầu.
+              Chưa có chiến dịch Email Marketing nào. Bấm <strong>Tạo chiến dịch mới</strong> hoặc chọn từ <strong>Thư viện mẫu Email</strong>.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -550,7 +1102,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                             onClick={() => setActive(c)}
                             className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 cursor-pointer"
                           >
-                            Mở
+                            Biên tập
                           </button>
                           {canEdit && c.status === 'draft' && (
                             <button
@@ -619,4 +1171,3 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
     </div>
   );
 };
-

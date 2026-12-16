@@ -198,23 +198,35 @@ def render_campaign_email(
 
     # Mandatory marketing footer with 1-click unsubscribe link.
     unsub_footer = (
-        '<div style="margin-top:24px;padding-top:14px;border-top:1px solid #E2E8F0;'
-        'font-size:11px;color:#64748B;line-height:1.5;">'
+        '<div style="max-width:660px;margin:14px auto 0 auto;padding:12px 18px;'
+        'font-size:11px;color:#64748B;line-height:1.5;text-align:center;">'
         "Bạn nhận được email giới thiệu khóa học này từ danh sách quan tâm của TWings Academy. "
-        f"Nếu không muốn nhận thêm tin khuyến mãi, bạn có thể "
+        "Nếu không muốn nhận thêm tin khuyến mãi, bạn có thể "
         f'<a href="{escape(unsub_url)}" style="color:#475569;text-decoration:underline;">'
         "hủy đăng ký tại đây</a>."
         "</div>"
     )
     if unsub_url not in body:
-        body = f"{body}\n{unsub_footer}"
+        if re.search(r"</body>", body, re.IGNORECASE):
+            body = re.sub(r"</body>", f"{unsub_footer}\n</body>", body, count=1, flags=re.IGNORECASE)
+        else:
+            body = f"{body}\n{unsub_footer}"
 
     if campaign.preview_text:
         preheader = (
             '<div style="display:none;max-height:0;overflow:hidden;opacity:0;">'
             f"{escape(campaign.preview_text)}</div>"
         )
-        body = f"{preheader}\n{body}"
+        if re.search(r"<body\b[^>]*>", body, re.IGNORECASE):
+            body = re.sub(
+                r"(<body\b[^>]*>)",
+                lambda m: f"{m.group(1)}\n{preheader}",
+                body,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+        else:
+            body = f"{preheader}\n{body}"
 
     return subject, body, unsub_url
 

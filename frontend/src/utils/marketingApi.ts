@@ -79,10 +79,26 @@ export interface ImportBatch {
   createdAt: string;
 }
 
+export interface MarketingTemplate {
+  id: string;
+  name: string;
+  slug: string;
+  category: 'admission' | 'promo' | 'event' | 'referral' | 'custom';
+  description: string;
+  subject: string;
+  previewText: string;
+  htmlBody: string;
+  brand: 'twings' | 'corporate';
+  isBuiltin: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface EmailCampaign {
   id: string;
   name: string;
   slug: string;
+  template: string | null;
   subject: string;
   previewText: string;
   htmlBody: string;
@@ -197,6 +213,20 @@ export const marketingApi = {
       body: fd
     });
   },
+
+  // Templates
+  listTemplates: () => api.get<MarketingTemplate[]>('/staff/marketing/templates/'),
+  createTemplate: (body: Partial<MarketingTemplate>) =>
+    api.post<MarketingTemplate>('/staff/marketing/templates/', body),
+  updateTemplate: (id: string, body: Partial<MarketingTemplate>) =>
+    api.patch<MarketingTemplate>(`/staff/marketing/templates/${id}/`, body),
+  deleteTemplate: (id: string) => api.delete<void>(`/staff/marketing/templates/${id}/`),
+  duplicateTemplate: (id: string) =>
+    api.post<MarketingTemplate>(`/staff/marketing/templates/${id}/duplicate/`, {}),
+  previewTemplate: (id: string) =>
+    api.post<{ subject: string; html: string }>(`/staff/marketing/templates/${id}/preview/`, {}),
+  createCampaignFromTemplate: (id: string, name?: string) =>
+    api.post<EmailCampaign>(`/staff/marketing/templates/${id}/create-campaign/`, name ? { name } : {}),
 
   // Campaigns
   listCampaigns: () => api.get<Paginated<EmailCampaign>>('/staff/marketing/campaigns/'),

@@ -10,6 +10,7 @@ from .models import (
     ContactTag,
     EmailCampaign,
     MarketingContact,
+    MarketingTemplate,
 )
 
 
@@ -132,6 +133,26 @@ class ContactImportBatchSerializer(serializers.ModelSerializer):
         return obj.uploaded_by.name or obj.uploaded_by.email
 
 
+class MarketingTemplateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MarketingTemplate
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "category",
+            "description",
+            "subject",
+            "preview_text",
+            "html_body",
+            "brand",
+            "is_builtin",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["slug", "is_builtin", "created_at", "updated_at"]
+
+
 class EmailCampaignSerializer(serializers.ModelSerializer):
     target_list_ids = serializers.PrimaryKeyRelatedField(
         source="target_lists", queryset=AudienceList.objects.all(), many=True, required=False
@@ -156,6 +177,7 @@ class EmailCampaignSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "slug",
+            "template",
             "subject",
             "preview_text",
             "html_body",

@@ -8,7 +8,15 @@ from .models import (
     ContactTag,
     EmailCampaign,
     MarketingContact,
+    MarketingTemplate,
 )
+
+
+@admin.register(MarketingTemplate)
+class MarketingTemplateAdmin(admin.ModelAdmin):
+    list_display = ("name", "slug", "category", "is_builtin", "updated_at")
+    list_filter = ("category", "is_builtin")
+    search_fields = ("name", "subject")
 
 
 @admin.register(AudienceList)

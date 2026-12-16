@@ -228,3 +228,44 @@ def test_campaign_send_click_tracking_utm_and_one_click_unsubscribe(
     rep = admin.get(f"/api/v1/staff/marketing/campaigns/{camp_id}/report/")
     assert rep.status_code == 200
     assert rep.json()["topLinks"][0]["clicks"] == 1
+
+
+def test_seeded_marketing_templates_and_msb_khoa_09_campaign(staff_client):
+    sales = staff_client(Role.SALES_CRM)
+
+    tpls_res = sales.get("/api/v1/staff/marketing/templates/")
+    assert tpls_res.status_code == 200
+    tpls = tpls_res.json()
+    slugs = {t["slug"] for t in tpls}
+    assert "tuyen-sinh-thuc-tap-msb-khoa-09" in slugs
+    assert len(tpls) >= 4
+
+    msb_tpl = next(t for t in tpls if t["slug"] == "tuyen-sinh-thuc-tap-msb-khoa-09")
+    assert "5.000.000" in msb_tpl["htmlBody"]
+    assert "header-tuyen-sinh-msb.jpg" in msb_tpl["htmlBody"]
+    assert "btn-dang-ky-ngay.jpg" in msb_tpl["htmlBody"]
+    assert "btn-gioi-thieu-ngay.jpg" in msb_tpl["htmlBody"]
+    assert "footer-twings-contact.jpg" in msb_tpl["htmlBody"]
+
+    # Built-in template cannot be deleted, but can be duplicated & cloned into a campaign
+    assert sales.delete(f"/api/v1/staff/marketing/templates/{msb_tpl['id']}/").status_code == 400
+
+    dup = sales.post(f"/api/v1/staff/marketing/templates/{msb_tpl['id']}/duplicate/")
+    assert dup.status_code == 201
+    assert dup.json()["isBuiltin"] is False
+
+    clone = sales.post(
+        f"/api/v1/staff/marketing/templates/{msb_tpl['id']}/create-campaign/",
+        {"name": "Đợt gửi 2 Khóa 09"},
+        format="json",
+    )
+    assert clone.status_code == 201
+    assert clone.json()["template"] == msb_tpl["id"]
+
+    # Seeded MSB Khóa 09 draft campaign exists and previews with unsubscribe footer inside </body>
+    camp = EmailCampaign.objects.get(slug="tuyen-sinh-khoa-09-thuc-tap-msb")
+    prev = sales.post(f"/api/v1/staff/marketing/campaigns/{camp.pk}/preview/")
+    assert prev.status_code == 200
+    html = prev.json()["html"]
+    assert "hủy đăng ký tại đây" in html
+    assert html.index("hủy đăng ký tại đây") < html.lower().index("</body>")

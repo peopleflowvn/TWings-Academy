@@ -55,6 +55,7 @@ from apps.marketing.views import (
     ContactTagViewSet,
     EmailCampaignViewSet,
     MarketingContactViewSet,
+    MarketingTemplateViewSet,
 )
 from apps.notifications.views import (
     EmailConnectionCheckView,
@@ -101,6 +102,7 @@ router.register("marketing/lists", AudienceListViewSet, basename="staff-marketin
 router.register("marketing/tags", ContactTagViewSet, basename="staff-marketing-tag")
 router.register("marketing/contacts", MarketingContactViewSet, basename="staff-marketing-contact")
 router.register("marketing/import-batches", ContactImportBatchViewSet, basename="staff-marketing-import")
+router.register("marketing/templates", MarketingTemplateViewSet, basename="staff-marketing-template")
 router.register("marketing/campaigns", EmailCampaignViewSet, basename="staff-marketing-campaign")
 
 urlpatterns = [

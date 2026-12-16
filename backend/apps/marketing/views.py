@@ -23,6 +23,7 @@ from .models import (
     ContactTag,
     EmailCampaign,
     MarketingContact,
+    MarketingTemplate,
 )
 from .serializers import (
     AudienceListSerializer,
@@ -31,6 +32,7 @@ from .serializers import (
     ContactTagSerializer,
     EmailCampaignSerializer,
     MarketingContactSerializer,
+    MarketingTemplateSerializer,
 )
 from .services import promote_contact_to_lead, sync_learners_to_list
 
@@ -287,6 +289,101 @@ class MarketingContactViewSet(viewsets.ModelViewSet):
             {"order_id": str(order.pk), "order_code": order.order_code, "status": order.crm_status},
             status=status.HTTP_201_CREATED,
         )
+
+
+class MarketingTemplateViewSet(viewsets.ModelViewSet):
+    serializer_class = MarketingTemplateSerializer
+    permission_classes = [ActionPermission]
+    permission_map = {
+        "list": ["marketing.view"],
+        "retrieve": ["marketing.view"],
+        "preview": ["marketing.view", "marketing.campaign_edit"],
+        **dict.fromkeys(
+            ["create", "update", "partial_update", "destroy", "duplicate", "create_campaign"],
+            ["marketing.campaign_edit"],
+        ),
+    }
+    pagination_class = None
+    queryset = MarketingTemplate.objects.all()
+
+    def perform_create(self, serializer):
+        obj = serializer.save(created_by=self.request.user)
+        audit(self.request, "marketing.template_create", obj, name=obj.name)
+
+    def perform_destroy(self, instance):
+        if instance.is_builtin:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError(
+                {"detail": "Mẫu chuẩn của hệ thống không xóa được; bạn có thể sửa hoặc nhân bản mẫu mới."}
+            )
+        instance.delete()
+
+    @action(detail=True, methods=["post"])
+    def preview(self, request, pk=None):
+        tpl = self.get_object()
+        fake = EmailCampaign(
+            name=tpl.name,
+            subject=tpl.subject,
+            preview_text=tpl.preview_text,
+            html_body=tpl.html_body,
+            brand=tpl.brand,
+        )
+        from apps.notifications import config as email_config
+        from apps.notifications.engine import interpolate
+
+        site_base = email_config.site_url().rstrip("/")
+        ctx = {
+            **email_config.global_context(tpl.brand),
+            "full_name": "Nguyễn Văn An",
+            "first_name": "An",
+            "email": "hocvien@example.com",
+            "area": "Hà Nội",
+            "university": "ĐH Kinh tế Quốc dân",
+            "organization": "",
+            "unsubscribe_url": f"{site_base}/api/v1/public/marketing/unsubscribe/preview/",
+            "courses": (
+                '<div style="padding:14px;border:1px dashed #94A3B8;border-radius:10px;'
+                'color:#475569;font-size:12px;">'
+                "[Danh sách thẻ khóa học sẽ tự động hiển thị tại đây khi chọn khóa học trong chiến dịch]"
+                "</div>"
+            ),
+        }
+        subj = interpolate(fake.subject or tpl.name, ctx)[:300]
+        body = interpolate(fake.html_body or "", ctx)
+        return Response({"subject": subj, "html": wrap(body, tpl.brand, signature=True)})
+
+    @action(detail=True, methods=["post"])
+    def duplicate(self, request, pk=None):
+        tpl = self.get_object()
+        copy = MarketingTemplate.objects.create(
+            name=f"{tpl.name} (Bản sao)"[:200],
+            category=tpl.category,
+            description=tpl.description,
+            subject=tpl.subject,
+            preview_text=tpl.preview_text,
+            html_body=tpl.html_body,
+            brand=tpl.brand,
+            is_builtin=False,
+            created_by=self.request.user,
+        )
+        return Response(self.get_serializer(copy).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="create-campaign")
+    def create_campaign(self, request, pk=None):
+        tpl = self.get_object()
+        name = str(request.data.get("name") or f"{tpl.name} – {timezone.localdate():%d/%m/%Y}").strip()[:200]
+        camp = EmailCampaign.objects.create(
+            name=name,
+            template=tpl,
+            subject=tpl.subject,
+            preview_text=tpl.preview_text,
+            html_body=tpl.html_body,
+            brand=tpl.brand,
+            created_by=self.request.user,
+        )
+        audit(request, "marketing.campaign_from_template", camp, template=tpl.slug)
+        return Response(EmailCampaignSerializer(camp).data, status=status.HTTP_201_CREATED)
 
 
 class EmailCampaignViewSet(viewsets.ModelViewSet):

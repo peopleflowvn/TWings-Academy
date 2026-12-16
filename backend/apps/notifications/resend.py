@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 RESEND_API_URL = "https://api.resend.com/emails"
 RESEND_DOMAINS_URL = "https://api.resend.com/domains"
-SMTP_TIMEOUT = 15
+SMTP_TIMEOUT = 20
 WEBHOOK_TOLERANCE_SECONDS = 5 * 60
 
 
@@ -130,38 +130,49 @@ def _smtp_send(
     use_ssl = smtp_cfg["use_ssl"]
 
     ctx = ssl.create_default_context()
-    try:
-        if use_ssl:
-            conn_cls = smtplib.SMTP_SSL
-            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
-        else:
-            conn_cls = smtplib.SMTP
-            conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
-        with conn_cls(**conn_kwargs) as smtp:
-            smtp.ehlo()
-            if not use_ssl and use_tls:
-                smtp.starttls(context=ctx)
+    last_timeout: Exception | None = None
+    for attempt in range(2):
+        try:
+            if use_ssl:
+                conn_cls = smtplib.SMTP_SSL
+                conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT, "context": ctx}
+            else:
+                conn_cls = smtplib.SMTP
+                conn_kwargs = {"host": host, "port": port, "timeout": SMTP_TIMEOUT}
+            with conn_cls(**conn_kwargs) as smtp:
                 smtp.ehlo()
-            smtp.login(username, password)
-            smtp.send_message(msg, from_addr=envelope_from, to_addrs=all_recipients)
-        return str(msg["Message-ID"] or "")[:100]
-    except smtplib.SMTPAuthenticationError as exc:
-        err = _decode_smtp(exc.smtp_error) or str(exc)
-        logger.warning("SMTP authentication failed (%s:%s): %s", host, port, exc.smtp_code)
-        raise ResendError(f"Đăng nhập SMTP thất bại ({exc.smtp_code}): {err}") from exc
-    except smtplib.SMTPRecipientsRefused as exc:
-        details = "; ".join(
-            f"{addr}: {code} {_decode_smtp(err)}" for addr, (code, err) in exc.recipients.items()
-        )
-        raise ResendError(f"SMTP từ chối người nhận: {details}") from exc
-    except smtplib.SMTPResponseException as exc:
-        code = exc.smtp_code or 500
-        err = _decode_smtp(exc.smtp_error) or str(exc)
-        logger.warning("SMTP rejected email (%s:%s): %s %s", host, port, code, err[:300])
-        raise ResendError(f"SMTP trả lỗi {code}: {err}") from exc
-    except (smtplib.SMTPException, ssl.SSLError, TimeoutError, OSError) as exc:
-        logger.warning("SMTP network/protocol error (%s:%s): %s", host, port, exc)
-        raise ResendError(_format_smtp_exception(exc, host, port)) from exc
+                if not use_ssl and use_tls:
+                    smtp.starttls(context=ctx)
+                    smtp.ehlo()
+                smtp.login(username, password)
+                smtp.send_message(msg, from_addr=envelope_from, to_addrs=all_recipients)
+            return str(msg["Message-ID"] or "")[:100]
+        except TimeoutError as exc:
+            last_timeout = exc
+            if attempt == 0:
+                logger.warning("SMTP timeout (%s:%s), retrying once...", host, port)
+                time.sleep(1)
+                continue
+            logger.warning("SMTP timeout (%s:%s) after retry: %s", host, port, exc)
+            raise ResendError(_format_smtp_exception(exc, host, port)) from exc
+        except smtplib.SMTPAuthenticationError as exc:
+            err = _decode_smtp(exc.smtp_error) or str(exc)
+            logger.warning("SMTP authentication failed (%s:%s): %s", host, port, exc.smtp_code)
+            raise ResendError(f"Đăng nhập SMTP thất bại ({exc.smtp_code}): {err}") from exc
+        except smtplib.SMTPRecipientsRefused as exc:
+            details = "; ".join(
+                f"{addr}: {code} {_decode_smtp(err)}" for addr, (code, err) in exc.recipients.items()
+            )
+            raise ResendError(f"SMTP từ chối người nhận: {details}") from exc
+        except smtplib.SMTPResponseException as exc:
+            code = exc.smtp_code or 500
+            err = _decode_smtp(exc.smtp_error) or str(exc)
+            logger.warning("SMTP rejected email (%s:%s): %s %s", host, port, code, err[:300])
+            raise ResendError(f"SMTP trả lỗi {code}: {err}") from exc
+        except (smtplib.SMTPException, ssl.SSLError, OSError) as exc:
+            logger.warning("SMTP network/protocol error (%s:%s): %s", host, port, exc)
+            raise ResendError(_format_smtp_exception(exc, host, port)) from exc
+    raise ResendError(_format_smtp_exception(last_timeout or TimeoutError("timed out"), host, port))
 
 
 def send_email(

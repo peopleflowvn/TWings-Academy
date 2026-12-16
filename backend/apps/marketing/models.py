@@ -156,6 +156,44 @@ class ContactImportBatch(BaseModel):
         ordering = ["-created_at"]
 
 
+class MarketingTemplate(BaseModel):
+    """Reusable Mailchimp-style email marketing template that staff can edit and clone into campaigns."""
+
+    CATEGORY_CHOICES = [
+        ("admission", "Tuyển sinh & Khai giảng"),
+        ("promo", "Ưu đãi & Giới thiệu khóa học"),
+        ("event", "Hội thảo & Workshop"),
+        ("referral", "Giới thiệu học viên / Cộng tác viên"),
+        ("custom", "Mẫu tự tạo"),
+    ]
+    BRAND_CHOICES = [
+        ("twings", "TWings Academy (B2C)"),
+        ("corporate", "TNTalent (B2B)"),
+    ]
+
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(max_length=80, unique=True, blank=True)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default="admission")
+    description = models.CharField(max_length=400, blank=True)
+    subject = models.CharField(max_length=300)
+    preview_text = models.CharField(max_length=200, blank=True)
+    html_body = models.TextField(blank=True)
+    brand = models.CharField(max_length=20, choices=BRAND_CHOICES, default="twings")
+    is_builtin = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-is_builtin", "-updated_at"]
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = _unique_slug(MarketingTemplate, self.name, self.pk)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class EmailCampaign(BaseModel):
     """A promotional email broadcast to selected AudienceLists / ContactTags."""
 
@@ -174,6 +212,9 @@ class EmailCampaign(BaseModel):
 
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=80, unique=True, blank=True)
+    template = models.ForeignKey(
+        MarketingTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name="campaigns"
+    )
     subject = models.CharField(max_length=300)
     preview_text = models.CharField(max_length=200, blank=True)
     html_body = models.TextField(blank=True)
