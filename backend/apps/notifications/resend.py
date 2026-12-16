@@ -78,6 +78,7 @@ def _build_smtp_message(
     reply_to: str,
     attachments: list[dict] | None,
     envelope_from: str,
+    headers: dict[str, str] | None = None,
 ) -> tuple[EmailMessage, str]:
     msg = EmailMessage()
     msg["From"] = from_email
@@ -91,6 +92,9 @@ def _build_smtp_message(
     domain = envelope_from.split("@", 1)[1] if "@" in envelope_from else None
     msg_id = make_msgid(domain=domain)
     msg["Message-ID"] = msg_id
+    for h_name, h_val in (headers or {}).items():
+        if h_name and h_val:
+            msg[h_name] = h_val
     plain_text = _html_to_text(html)
     if plain_text:
         msg.set_content(plain_text)
@@ -172,6 +176,7 @@ def send_email(
     attachments: list[dict] | None = None,
     brand: str = "twings",
     kind: str = "learner",
+    headers: dict[str, str] | None = None,
 ) -> str | None:
     """
     Send via the active provider (Resend or SMTP) and return its message id, or None when no
@@ -220,6 +225,7 @@ def send_email(
             reply_to=effective_reply_to,
             attachments=attachments,
             envelope_from=envelope_from,
+            headers=headers,
         )
         return _smtp_send(smtp_cfg, msg, envelope_from, all_recipients)
 
@@ -229,6 +235,8 @@ def send_email(
         "subject": subject,
         "html": wrapped_html,
     }
+    if headers:
+        payload["headers"] = {k: v for k, v in headers.items() if k and v}
     if cc:
         payload["cc"] = cc
     if bcc:

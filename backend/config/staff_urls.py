@@ -49,6 +49,13 @@ from apps.crm.views import (
     OrderCvView,
     OrderViewSet,
 )
+from apps.marketing.views import (
+    AudienceListViewSet,
+    ContactImportBatchViewSet,
+    ContactTagViewSet,
+    EmailCampaignViewSet,
+    MarketingContactViewSet,
+)
 from apps.notifications.views import (
     EmailConnectionCheckView,
     EmailLogViewSet,
@@ -90,6 +97,11 @@ router.register("email-templates", EmailTemplateViewSet, basename="staff-email-t
 router.register("email-logs", EmailLogViewSet, basename="staff-email-log")
 router.register("transactions", BankTransactionViewSet, basename="staff-transaction")
 router.register("audit-logs", AuditLogViewSet, basename="staff-audit-log")
+router.register("marketing/lists", AudienceListViewSet, basename="staff-marketing-list")
+router.register("marketing/tags", ContactTagViewSet, basename="staff-marketing-tag")
+router.register("marketing/contacts", MarketingContactViewSet, basename="staff-marketing-contact")
+router.register("marketing/import-batches", ContactImportBatchViewSet, basename="staff-marketing-import")
+router.register("marketing/campaigns", EmailCampaignViewSet, basename="staff-marketing-campaign")
 
 urlpatterns = [
     path("emails/send/", SendEmailView.as_view(), name="staff-email-send"),

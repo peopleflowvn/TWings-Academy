@@ -358,6 +358,9 @@ def _apply_event(log: EmailLog, event_type: str, data: dict) -> None:
     if new_status and STATUS_RANK.get(new_status, 0) > STATUS_RANK.get(log.status, 0):
         log.status = new_status
     log.save()
+    from apps.marketing.campaigns import sync_webhook_event
+
+    sync_webhook_event(log, event_type)
 
 
 @csrf_exempt

@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.corporate",
     "apps.lms",
     "apps.sso",
+    "apps.marketing",
 ]
 
 MIDDLEWARE = [

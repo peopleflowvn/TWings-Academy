@@ -81,6 +81,8 @@ import { ProgramsPage } from './pages/ProgramsPage';
 import { JourneysPage } from './pages/JourneysPage';
 import { LearnersPage } from './pages/LearnersPage';
 import { AdmissionsPage } from './pages/AdmissionsPage';
+import { AudiencePage } from './pages/AudiencePage';
+import { EmailCampaignsPage } from './pages/EmailCampaignsPage';
 import { CampaignLinksPage, ReviewsPage } from './pages/MarketingPages';
 import { ConsultingPage, InvoicesPage } from './pages/JourneyPages';
 import { MyDayPage } from './pages/MyDayPage';
@@ -132,6 +134,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
         perms: ['crm.view_leads']
       },
       { path: '/sales/learners', label: 'Học viên', icon: UserRound, perms: ['crm.view_leads'] },
+      { path: '/sales/audience', label: 'Kho data tiềm năng', icon: Users, perms: ['marketing.view', 'marketing.audience'] },
       { path: '/sales/consulting', label: 'Tư vấn & lịch hẹn', icon: Headset, perms: ['crm.view_leads'] },
       { path: '/sales/coupons', label: 'Mã giảm giá & học bổng', icon: Tag, perms: ['finance.transactions', 'crm.view_leads'] }
     ]
@@ -192,6 +195,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
       { path: '/content/links', label: 'Link chiến dịch (UTM)', icon: Link2, perms: ['crm.view_leads', 'homepage.intro_about'] },
       { path: '/content/reviews', label: 'Đánh giá của học viên', icon: MessageSquareQuote, perms: ['courses.reviews', 'courses.view'] },
       { path: '/content/journeys', label: 'Email tự động theo hành trình', icon: Send, perms: ['crm.view_leads'] },
+      { path: '/content/campaigns', label: 'Chiến dịch Email Marketing', icon: Mail, perms: ['marketing.view', 'marketing.campaign_edit'] },
       { path: '/content/email', label: 'Email: mẫu, lịch sử & cấu hình', icon: Mail, perms: ['crm.view_leads', 'crm.edit_status', 'email.settings'] }
     ]
   },
@@ -389,10 +393,14 @@ const Workspace: React.FC<{ user: AdminUser; logout: () => void }> = ({ user, lo
         return <ReviewsPage />;
       case '/content/journeys':
         return <JourneysPage canEdit={can('crm.edit_status')} />;
+      case '/content/campaigns':
+        return <EmailCampaignsPage courses={courses.courses} />;
       case '/sales/crm':
         return <AdmissionsPage courses={courses.courses} />;
       case '/sales/learners':
         return <LearnersPage courses={courses.courses} />;
+      case '/sales/audience':
+        return <AudiencePage courses={courses.courses} />;
       case '/sales/consulting':
         return <ConsultingPage />;
       case '/sales/today':

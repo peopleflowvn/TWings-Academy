@@ -528,7 +528,7 @@ export interface PermissionDefinition {
   code: string;
   name: string;
   description: string;
-  category: 'crm' | 'courses' | 'homepage' | 'articles_seo' | 'finance' | 'rbac' | 'system' | 'corporate';
+  category: 'crm' | 'courses' | 'homepage' | 'articles_seo' | 'finance' | 'rbac' | 'system' | 'corporate' | 'marketing';
   categoryLabel: string;
   riskLevel?: 'high' | 'medium' | 'low';
 }

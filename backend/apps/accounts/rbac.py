@@ -55,6 +55,11 @@ PERMISSIONS: dict[str, str] = {
     "corporate.approve": "Duyệt kết quả, điều chỉnh, lô email, nghiệm thu",
     "corporate.approve_final": "Duyệt cấp cuối nghiệm thu / chi phí vượt ngưỡng (cấp 2)",
     "corporate.share": "Tạo link xem báo cáo cho khách hàng",
+    # Email marketing & CRM prospect pool
+    "marketing.view": "Xem kho data tiềm năng & chiến dịch Email Marketing",
+    "marketing.audience": "Quản lý data tiềm năng (import Excel/CSV, gắn nhãn, chuyển sang Lead)",
+    "marketing.campaign_edit": "Soạn thảo & gửi thử chiến dịch Email Marketing",
+    "marketing.campaign_send": "Duyệt và gửi chiến dịch Email Marketing hàng loạt",
 }
 
 
@@ -118,6 +123,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "crm.view_leads",
             "crm.edit_status",
             "crm.assign_pic",
+            "marketing.view",
+            "marketing.audience",
+            "marketing.campaign_edit",
             "crm.export_excel",
             "crm.record_payment",
             "courses.view",
@@ -134,6 +142,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "articles.publish",
             "seo.settings",
             "courses.view",
+            "marketing.view",
+            "marketing.campaign_edit",
         }
     ),
     Role.FINANCE_ACCOUNTANT: frozenset(

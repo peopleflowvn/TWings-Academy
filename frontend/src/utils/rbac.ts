@@ -450,6 +450,43 @@ export const SYSTEM_PERMISSIONS: PermissionDefinition[] = [
     category: 'corporate',
     categoryLabel: '8. Đào Tạo Doanh Nghiệp',
     riskLevel: 'medium'
+  },
+  // Category 9: Email Marketing & Data Tiềm năng
+  {
+    id: 'perm-marketing-1',
+    code: 'marketing.view',
+    name: 'Xem kho data tiềm năng & chiến dịch Email Marketing',
+    description: 'Xem danh sách liên hệ tiềm năng, danh sách chiến dịch và báo cáo hiệu quả',
+    category: 'marketing',
+    categoryLabel: '9. Email Marketing & Data Tiềm Năng',
+    riskLevel: 'low'
+  },
+  {
+    id: 'perm-marketing-2',
+    code: 'marketing.audience',
+    name: 'Quản lý data tiềm năng (import Excel/CSV, gắn nhãn)',
+    description: 'Import file danh sách tiềm năng, gắn tag/nhóm và chuyển đổi sang Lead tư vấn',
+    category: 'marketing',
+    categoryLabel: '9. Email Marketing & Data Tiềm Năng',
+    riskLevel: 'medium'
+  },
+  {
+    id: 'perm-marketing-3',
+    code: 'marketing.campaign_edit',
+    name: 'Soạn thảo & gửi thử chiến dịch Email Marketing',
+    description: 'Tạo, chỉnh sửa nội dung chiến dịch quảng cáo khóa học và gửi thử nội bộ',
+    category: 'marketing',
+    categoryLabel: '9. Email Marketing & Data Tiềm Năng',
+    riskLevel: 'medium'
+  },
+  {
+    id: 'perm-marketing-4',
+    code: 'marketing.campaign_send',
+    name: 'Duyệt và gửi chiến dịch Email Marketing hàng loạt',
+    description: 'Kích hoạt gửi thật hoặc lên lịch gửi email hàng loạt tới kho data tiềm năng',
+    category: 'marketing',
+    categoryLabel: '9. Email Marketing & Data Tiềm Năng',
+    riskLevel: 'high'
   }
 ];
 
@@ -502,6 +539,9 @@ export const DEFAULT_ROLE_CONFIGS: Record<UserRole, RolePermissionConfig> = {
       'crm.view_leads',
       'crm.edit_status',
       'crm.assign_pic',
+      'marketing.view',
+      'marketing.audience',
+      'marketing.campaign_edit',
       'crm.export_excel',
       'crm.record_payment',
       'courses.view',
@@ -523,7 +563,9 @@ export const DEFAULT_ROLE_CONFIGS: Record<UserRole, RolePermissionConfig> = {
       'articles.create_edit',
       'articles.publish',
       'seo.settings',
-      'courses.view'
+      'courses.view',
+      'marketing.view',
+      'marketing.campaign_edit'
     ]
   },
   finance_accountant: {
