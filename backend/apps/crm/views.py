@@ -20,7 +20,7 @@ from apps.catalog.models import Cohort
 from apps.core.models import audit
 
 from . import journeys, stages
-from .models import Activity, Appointment, FollowupTask, Order
+from .models import Activity, Appointment, FollowupTask, Order, StudentReferral
 from .serializers import (
     ASSIGN_FIELDS,
     FINANCE_FIELDS,
@@ -28,6 +28,7 @@ from .serializers import (
     FollowupTaskSerializer,
     OrderSerializer,
     PublicRegistrationSerializer,
+    PublicReferralSerializer,
 )
 from .services import CheckoutError, create_public_order, create_staff_lead, rollover_cohort
 
@@ -49,6 +50,19 @@ class PublicRegistrationView(APIView):
             {"registration_code": order.order_code, "batch_cohort": order.batch_cohort},
             status=status.HTTP_201_CREATED,
         )
+
+
+class PublicReferralView(APIView):
+    """Public referral form; kept separate from course registrations."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = "public_form"
+
+    def post(self, request):
+        ser = PublicReferralSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        referral = ser.save()
+        return Response({"id": referral.pk, "message": "Đã tiếp nhận thông tin giới thiệu."}, status=status.HTTP_201_CREATED)
 
 
 # CSV export: registrations only (identity documents and addresses stay on the learner page).

@@ -14,6 +14,7 @@ import {
   MessageCircle,
   ChevronRight,
   Megaphone
+  ,Gift
 } from 'lucide-react';
 import { useSiteSeo, phoneDigits, zaloLink } from '../lib/siteSeo';
 import { routePath, View } from '../lib/routes';
@@ -29,6 +30,7 @@ interface CourseraHeaderProps {
   onSearchChange: (query: string) => void;
   onSearchSubmit: () => void;
   onOpenConsultation: () => void;
+  onOpenReferral: () => void;
   /** Published courses, for search suggestions. */
   courses?: Course[];
   onOpenCourse?: (course: Course, intake?: Intake) => void;
@@ -41,6 +43,7 @@ export const CourseraHeader: React.FC<CourseraHeaderProps> = ({
   onSearchChange,
   onSearchSubmit,
   onOpenConsultation,
+  onOpenReferral,
   courses = [],
   onOpenCourse,
 }) => {
@@ -155,6 +158,9 @@ export const CourseraHeader: React.FC<CourseraHeaderProps> = ({
           <div className="h-4 w-px bg-slate-200 hidden sm:block" />
 
           {/* Quick Consultation CTA */}
+          <button onClick={onOpenReferral} className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0073C1] text-[#0073C1] hover:bg-[#D7F5FF] font-bold text-xs transition-colors">
+            <Gift className="w-3.5 h-3.5" /> Giới thiệu học viên
+          </button>
           <button
             onClick={onOpenConsultation}
             className="flex items-center gap-2 px-4 py-2 sm:py-2.5 bg-gradient-to-r from-[#0073C1] via-[#0E6BBB] to-[#2C93E8] hover:brightness-110 text-white rounded-xl font-bold text-xs shadow-sm hover:shadow-md hover:shadow-[#0073C1]/25 transition-all cursor-pointer group"
@@ -364,4 +370,3 @@ export const CourseraHeader: React.FC<CourseraHeaderProps> = ({
     </header>
   );
 };
-

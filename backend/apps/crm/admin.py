@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Activity, FollowupTask, Learner, Order
+from .models import Activity, FollowupTask, Learner, Order, StudentReferral
 
 
 class ActivityInline(admin.TabularInline):
@@ -36,3 +36,10 @@ class LearnerAdmin(admin.ModelAdmin):
 
 
 admin.site.register(FollowupTask, list_display=["title", "order", "due_date", "is_completed"])
+
+
+@admin.register(StudentReferral)
+class StudentReferralAdmin(admin.ModelAdmin):
+    list_display = ["student_name", "student_phone", "referrer_name", "referrer_email", "status", "created_at"]
+    list_filter = ["status", "created_at"]
+    search_fields = ["student_name", "student_phone", "student_email", "referrer_name", "referrer_email"]

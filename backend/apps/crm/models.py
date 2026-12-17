@@ -97,6 +97,25 @@ class Learner(BaseModel):
         super().save(*args, **kwargs)
 
 
+class StudentReferral(BaseModel):
+    """A referral submitted by an MSB/ROX staff member or another referrer."""
+
+    referrer_name = models.CharField(max_length=200)
+    referrer_email = models.EmailField(max_length=254)
+    referrer_phone = models.CharField(max_length=32)
+    student_name = models.CharField(max_length=200)
+    student_phone = models.CharField(max_length=32)
+    student_email = models.EmailField(max_length=254)
+    status = models.CharField(max_length=30, default="new", db_index=True)
+    source = models.CharField(max_length=100, default="homepage_referral")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.student_name} – {self.referrer_name}"
+
+
 class Order(BaseModel):
     """
     One registration of a learner to a course or program: from first contact (a lead) through

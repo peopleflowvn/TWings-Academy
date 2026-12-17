@@ -45,6 +45,7 @@ import { FloatingContact } from './components/FloatingContact';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { TopLoadingBar, startPageLoading, donePageLoading } from './components/TopLoadingBar';
 import { PageLoader } from './components/PageLoader';
+import { ReferralModal } from './components/ReferralModal';
 
 const LIVE = isBackendEnabled();
 // Sections missing from the server config get their texts from the defaults, but never sample people,
@@ -107,6 +108,7 @@ export default function App() {
   const [checkoutPrefill, setCheckoutPrefill] = useState<CheckoutPrefill | undefined>(undefined);
   const [registrationCourse, setRegistrationCourse] = useState<Course | null>(null);
   const [showRegistrationModal, setShowRegistrationModal] = useState(false);
+  const [showReferralModal, setShowReferralModal] = useState(false);
   const [trialVideo, setTrialVideo] = useState<{ videoId: string; title: string; course?: Course } | null>(null);
 
   // Enrolled courses state
@@ -405,6 +407,7 @@ export default function App() {
         onOpenConsultation={() => handleOpenRegistration()}
         courses={courses}
         onOpenCourse={handleSelectCourse}
+        onOpenReferral={() => setShowReferralModal(true)}
       />
 
       {/* 2. Subpage: Course Catalog */}
@@ -661,7 +664,9 @@ export default function App() {
         currentView={currentView}
         onNavigate={handleNavigate}
         onOpenConsultation={() => handleOpenRegistration()}
+        onOpenReferral={() => setShowReferralModal(true)}
       />}
+      {showReferralModal && <ReferralModal onClose={() => setShowReferralModal(false)} />}
 
       {/* Comprehensive Personal Info Registration Modal */}
       {showRegistrationModal && (

@@ -15,7 +15,7 @@ from apps.cms.legal import legal_view
 from apps.cms.views import PublicArticleViewSet, PublicBannerViewSet, PublicSiteConfigViewSet
 from apps.crm.list_views import PublicListsView
 from apps.crm.public_classes import PublicClassView
-from apps.crm.views import PublicRegistrationView
+from apps.crm.views import PublicRegistrationView, PublicReferralView
 from apps.marketing.public_views import click_redirect_view, unsubscribe_view
 from apps.notifications.views import email_logo
 from apps.payments.views import PublicCheckoutView, PublicOrderStatusView
@@ -33,6 +33,7 @@ router.register("site-config", PublicSiteConfigViewSet, basename="public-site-co
 
 urlpatterns = [
     path("registrations/", PublicRegistrationView.as_view(), name="public-registration"),
+    path("referrals/", PublicReferralView.as_view(), name="public-referral"),
     path("lists/", PublicListsView.as_view(), name="public-lists"),
     path("classes/<slug:slug>/", PublicClassView.as_view(), name="public-class"),
     path("checkout/", PublicCheckoutView.as_view(), name="public-checkout"),

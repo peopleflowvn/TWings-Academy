@@ -1,17 +1,19 @@
 import React from 'react';
-import { Home, GraduationCap, PhoneCall, Newspaper, BookOpen } from 'lucide-react';
+import { Home, GraduationCap, PhoneCall, Newspaper, BookOpen, Gift } from 'lucide-react';
 import { routePath, View } from '../lib/routes';
 
 interface MobileBottomNavProps {
   currentView: View;
   onNavigate: (view: View) => void;
   onOpenConsultation: () => void;
+  onOpenReferral: () => void;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   currentView,
   onNavigate,
   onOpenConsultation,
+  onOpenReferral,
 }) => {
   const navClick = (view: View) => (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -25,7 +27,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E1E6EA] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] md:hidden pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))] print:hidden">
-      <div className="grid grid-cols-5 items-center px-1 max-w-md mx-auto">
+      <div className="grid grid-cols-6 items-center px-1 max-w-md mx-auto">
         {/* 1. Trang chu */}
         <a
           href={routePath('home')}
@@ -77,6 +79,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         </a>
 
         {/* 5. Cong hoc vien LMS */}
+        <button onClick={onOpenReferral} className="flex flex-col items-center justify-center py-1 text-center text-[#0073C1] hover:text-[#005FA0] transition-colors">
+          <Gift className="w-4.5 h-4.5" />
+          <span className="text-[10px] mt-0.5 tracking-tight leading-none font-semibold">Giới thiệu</span>
+        </button>
+
+        {/* 6. Cong hoc vien LMS */}
         <a
           href="/learn/"
           className="flex flex-col items-center justify-center py-1 text-center text-slate-500 hover:text-[#0073C1] transition-colors"
