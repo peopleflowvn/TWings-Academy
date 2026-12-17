@@ -346,9 +346,13 @@ def test_ews_md4_rfc_vectors_and_send_soap(staff_client, monkeypatch):
     assert ews._md4(b"").hex() == "31d6cfe0d16ae931b73c59d7e0c089c0"
     assert ews._md4(b"abc").hex() == "a448017aaf21d8525fc10ae87aa6729d"
 
-    # NTLMv2 Type 1 & Type 3 generation
+    # NTLMv2 Type 1 & Type 3 generation (32/64-byte headers must NOT set NEGOTIATE_VERSION 0x02000000)
+    import struct
+
     t1 = ews._ntlm_type1()
     assert t1.startswith(b"NTLMSSP\x00")
+    assert len(t1) == 32
+    assert (struct.unpack("<I", t1[12:16])[0] & 0x02000000) == 0
     fake_t2 = (
         b"NTLMSSP\x00"
         + b"\x02\x00\x00\x00"
@@ -356,8 +360,9 @@ def test_ews_md4_rfc_vectors_and_send_soap(staff_client, monkeypatch):
         + b"\x01\x02\x03\x04\x05\x06\x07\x08"
         + b"\x00" * 16
     )
-    t3 = ews._ntlm_type3(fake_t2, "rox", "training", "secret")
+    t3 = ews._ntlm_type3(fake_t2, "TNG", "training", "secret")
     assert t3.startswith(b"NTLMSSP\x00\x03\x00\x00\x00")
+    assert (struct.unpack("<I", t3[60:64])[0] & 0x02000000) == 0
 
     captured = {}
 

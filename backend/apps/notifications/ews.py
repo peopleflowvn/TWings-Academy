@@ -111,7 +111,8 @@ def _split_domain_user(username: str) -> tuple[str, str]:
 def _ntlm_type1() -> bytes:
     # Flags: Negotiate Unicode (0x1) | Request Target (0x4) | NTLM (0x200) | Always Sign (0x8000)
     #        | Extended Session Security (0x80000) | 128-bit (0x20000000) | 56-bit (0x80000000)
-    flags = 0xA2088205
+    # NOTE: Do NOT set NTLMSSP_NEGOTIATE_VERSION (0x02000000) unless an 8-byte Version struct is appended.
+    flags = 0xA0088205
     return b"NTLMSSP\x00" + struct.pack("<II", 1, flags) + b"\x00" * 16
 
 
@@ -199,7 +200,7 @@ def _ntlm_type3(
         sec_bufs.append(struct.pack("<HHI", len(p), len(p), offset))
         offset += len(p)
 
-    flags = 0xA2088205
+    flags = 0xA0088205
     header = b"NTLMSSP\x00" + struct.pack("<I", 3) + b"".join(sec_bufs) + struct.pack("<I", flags)
     return header + b"".join(parts)
 
@@ -348,7 +349,7 @@ def check_ews_connection(host: str, username: str, password: str) -> dict:
             "ok": False,
             "provider": "ews",
             "detail": (
-                "Đăng nhập Exchange EWS thất bại (401): sai tài khoản (VD: rox\\training) hoặc mật khẩu."
+                "Đăng nhập Exchange EWS thất bại (401): sai tài khoản (VD: TNG\\training) hoặc mật khẩu."
             ),
         }
     if resp.status_code >= 400:
