@@ -246,12 +246,18 @@ class PublicRegistrationSerializer(NormalizeListFields, serializers.Serializer):
 class PublicReferralSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentReferral
-        fields = ["referrer_name", "referrer_email", "referrer_phone", "student_name", "student_phone", "student_email"]
+        fields = [
+            "referrer_name", "referrer_email", "referrer_phone",
+            "student_name", "student_phone", "student_email",
+        ]
 
     def validate_referrer_email(self, value):
         domain = value.rsplit("@", 1)[-1].lower()
         if not any(domain == item or domain.endswith("." + item) for item in ("msb.com.vn", "rox.vn")):
-            raise serializers.ValidationError("Email người giới thiệu cần dùng email công việc @msb.com.vn, @rox.vn hoặc tên miền thuộc các đơn vị này.")
+            raise serializers.ValidationError(
+                "Email người giới thiệu cần dùng email công việc @msb.com.vn, @rox.vn "
+                "hoặc tên miền thuộc các đơn vị này."
+            )
         return value.lower()
 
 

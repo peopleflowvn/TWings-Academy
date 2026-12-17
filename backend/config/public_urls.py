@@ -15,7 +15,7 @@ from apps.cms.legal import legal_view
 from apps.cms.views import PublicArticleViewSet, PublicBannerViewSet, PublicSiteConfigViewSet
 from apps.crm.list_views import PublicListsView
 from apps.crm.public_classes import PublicClassView
-from apps.crm.views import PublicRegistrationView, PublicReferralView
+from apps.crm.views import PublicReferralView, PublicRegistrationView
 from apps.marketing.public_views import click_redirect_view, unsubscribe_view
 from apps.notifications.views import email_logo
 from apps.payments.views import PublicCheckoutView, PublicOrderStatusView
