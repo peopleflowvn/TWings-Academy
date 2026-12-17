@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Gift } from 'lucide-react';
 import { 
   Course, 
   Order, 
@@ -658,6 +659,15 @@ export default function App() {
 
       {/* Global Footer */}
       <CourseraFooter onNavigate={handleNavigate} courses={courses} onSelectCourse={handleSelectCourse} />
+      <button
+        type="button"
+        onClick={() => setShowReferralModal(true)}
+        className="fixed bottom-[5.25rem] md:bottom-6 left-3 md:left-auto md:right-6 z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-[#263060] to-[#0073C1] px-4 py-3 text-xs font-black text-white shadow-xl shadow-[#0073C1]/25 transition hover:scale-105 print:hidden"
+        title="Giới thiệu học viên"
+      >
+        <Gift className="h-4 w-4" />
+        <span>Giới thiệu học viên</span>
+      </button>
       <FloatingContact raised={currentView === 'course-detail'} />
       {/* The course page has its own buy bar at the bottom on phones. */}
       {currentView !== 'course-detail' && <MobileBottomNav
