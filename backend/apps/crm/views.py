@@ -54,6 +54,7 @@ class PublicRegistrationView(APIView):
 
 class PublicReferralView(APIView):
     """Public referral form; kept separate from course registrations."""
+
     permission_classes = [AllowAny]
     authentication_classes = []
     throttle_scope = "public_form"

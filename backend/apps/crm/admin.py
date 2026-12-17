@@ -41,7 +41,12 @@ admin.site.register(FollowupTask, list_display=["title", "order", "due_date", "i
 @admin.register(StudentReferral)
 class StudentReferralAdmin(admin.ModelAdmin):
     list_display = [
-        "student_name", "student_phone", "referrer_name", "referrer_email", "status", "created_at"
+        "student_name",
+        "student_phone",
+        "referrer_name",
+        "referrer_email",
+        "status",
+        "created_at",
     ]
     list_filter = ["status", "created_at"]
     search_fields = ["student_name", "student_phone", "student_email", "referrer_name", "referrer_email"]

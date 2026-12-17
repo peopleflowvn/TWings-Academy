@@ -200,7 +200,6 @@ class PublicRegistrationSerializer(NormalizeListFields, serializers.Serializer):
     # Honeypot: real users never see or fill this field.
     website = serializers.CharField(required=False, allow_blank=True)
 
-
     def validate_attribution(self, value):
         from .attribution import clean
 
@@ -247,8 +246,12 @@ class PublicReferralSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentReferral
         fields = [
-            "referrer_name", "referrer_email", "referrer_phone",
-            "student_name", "student_phone", "student_email",
+            "referrer_name",
+            "referrer_email",
+            "referrer_phone",
+            "student_name",
+            "student_phone",
+            "student_email",
         ]
 
     def validate_referrer_email(self, value):
