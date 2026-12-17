@@ -41,6 +41,7 @@ _EMAIL_HEAD = """<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" 
       .stack-col { display: block !important; width: 100% !important; box-sizing: border-box !important; border-left: 1px solid #E2E8F0 !important; }
       .mobile-table th, .mobile-table td { padding: 8px 6px !important; font-size: 12px !important; }
       .cta-btn { display: block !important; width: 100% !important; box-sizing: border-box !important; text-align: center !important; }
+      .banner-img { width: 100% !important; height: auto !important; }
     }
   </style>
 </head>"""
@@ -55,12 +56,12 @@ def _wrap_shell(inner_rows: str) -> str:
     <tr>
       <td align="center" class="outer-pad" style="padding:24px 12px;">
         <!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-        <table role="presentation" class="container" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E2E8F0;">
+        <table role="presentation" class="container" width="600" align="center" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#FFFFFF;border-collapse:collapse;border:1px solid #E2E8F0;border-radius:14px;">
           <!-- Header Banner -->
           <tr>
-            <td style="padding:0;line-height:0;background-color:#0056D2;">
-              <a href="{{site_url}}/" style="display:block;text-decoration:none;">
-                <img src="{{site_url}}/images/email-marketing/header-tuyen-sinh-msb.jpg" alt="MSB x TWings Academy - Tuyển sinh Khóa Đào tạo Thực tập Thực chiến tại MSB" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;" />
+            <td align="center" valign="top" style="padding:0;margin:0;background-color:#0056D2;vertical-align:top;">
+              <a href="{{site_url}}/" style="display:block;text-decoration:none;border:0;">
+                <img class="banner-img" src="{{site_url}}/images/email-marketing/header-tuyen-sinh-msb.jpg" alt="MSB x TWings Academy - Tuyển sinh Khóa Đào tạo Thực tập Thực chiến tại MSB" width="600" height="107" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;text-decoration:none;vertical-align:top;" />
               </a>
             </td>
           </tr>
@@ -69,9 +70,9 @@ def _wrap_shell(inner_rows: str) -> str:
         + """
           <!-- Footer Banner -->
           <tr>
-            <td style="padding:0;line-height:0;background-color:#0056D2;">
-              <a href="{{site_url}}/" style="display:block;text-decoration:none;">
-                <img src="{{site_url}}/images/email-marketing/footer-twings-contact.jpg" alt="TWings Academy - Hotline Ms. Hường 0843 314 382 - https://www.twings.edu.vn/" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;" />
+            <td align="center" valign="top" style="padding:0;margin:0;background-color:#0056D2;vertical-align:top;">
+              <a href="{{site_url}}/" style="display:block;text-decoration:none;border:0;">
+                <img class="banner-img" src="{{site_url}}/images/email-marketing/footer-twings-contact.jpg" alt="TWings Academy - Hotline Ms. Hường 0843 314 382 - https://www.twings.edu.vn/" width="600" height="107" style="display:block;width:100%;max-width:600px;height:auto;border:0;outline:none;text-decoration:none;vertical-align:top;" />
               </a>
             </td>
           </tr>
@@ -97,17 +98,15 @@ def _cta_button(label: str, href: str, bg: str = "#EA580C") -> str:
     return f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 22px 0;">
   <tr>
     <td align="center">
-      <!--[if mso]>
-      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{href}" style="height:44px;v-text-anchor:middle;width:230px;" arcsize="50%" stroke="f" fillcolor="{bg}">
-        <w:anchorlock/>
-        <center style="color:#FFFFFF;font-family:Arial,sans-serif;font-size:14px;font-weight:bold;">{label}</center>
-      </v:roundrect>
-      <![endif]-->
-      <!--[if !mso]><!-->
-      <a class="cta-btn" href="{href}" style="display:inline-block;background-color:{bg};color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;letter-spacing:0.4px;line-height:1.2;text-decoration:none;padding:13px 34px;border-radius:999px;">
-        {label}
-      </a>
-      <!--<![endif]-->
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+        <tr>
+          <td align="center" bgcolor="{bg}" style="background-color:{bg};border-radius:999px;">
+            <a class="cta-btn" href="{href}" style="display:inline-block;background-color:{bg};border:1px solid {bg};color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;letter-spacing:0.4px;line-height:1.2;text-decoration:none;padding:13px 34px;border-radius:999px;">
+              {label}
+            </a>
+          </td>
+        </tr>
+      </table>
     </td>
   </tr>
 </table>"""

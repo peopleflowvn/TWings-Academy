@@ -24,6 +24,7 @@ import {
   Sparkles,
   Trash2,
   Underline,
+  Upload,
   X
 } from 'lucide-react';
 import { useStaffCan } from '../../lib/lms';
@@ -62,13 +63,31 @@ const BUILTIN_IMAGES = [
   { label: 'Nút GIỚI THIỆU NGAY!', path: '{{site_url}}/images/email-marketing/btn-gioi-thieu-ngay.jpg' }
 ];
 
+const MAX_HTML_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB
+
+const readHtmlFile = async (file: File): Promise<{ html: string; title: string; baseName: string }> => {
+  if (file.size > MAX_HTML_IMPORT_BYTES) {
+    throw new Error('File HTML vượt quá giới hạn 2 MB.');
+  }
+  const html = await file.text();
+  if (!html.trim()) {
+    throw new Error('File HTML trống.');
+  }
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
+  const baseName = file.name.replace(/\.(html?|HTML?)$/, '').trim() || 'Mẫu HTML import';
+  return { html, title, baseName };
+};
+
 const VisualEmailEditor: React.FC<{
   html: string;
   onChange: (nextHtml: string) => void;
   disabled?: boolean;
-}> = ({ html, onChange, disabled }) => {
+  onNotify?: (tone: 'ok' | 'error', text: string) => void;
+}> = ({ html, onChange, disabled, onNotify }) => {
   const [mode, setMode] = useState<'visual' | 'html'>('visual');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const htmlFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastHtmlRef = useRef<string>('');
 
   const serializeIframe = useCallback(
@@ -152,6 +171,23 @@ const VisualEmailEditor: React.FC<{
     }
   };
 
+  const handleImportHtmlIntoEditor = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || disabled) return;
+    try {
+      const { html: imported } = await readHtmlFile(file);
+      if (html.trim() && !window.confirm(`Thay thế nội dung hiện tại bằng file “${file.name}”?`)) {
+        return;
+      }
+      lastHtmlRef.current = '';
+      onChange(imported);
+      onNotify?.('ok', `Đã nạp nội dung từ file “${file.name}”.`);
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : 'Không đọc được file HTML.');
+    }
+  };
+
   return (
     <div className="border border-slate-300 rounded-2xl overflow-hidden bg-white">
       <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -174,6 +210,25 @@ const VisualEmailEditor: React.FC<{
           >
             <Code2 className="w-3 h-3" /> Mã HTML
           </button>
+          {!disabled && (
+            <>
+              <input
+                ref={htmlFileInputRef}
+                type="file"
+                accept=".html,.htm,text/html"
+                onChange={handleImportHtmlIntoEditor}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => htmlFileInputRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                title="Nạp nội dung từ file .html / .htm trên máy tính"
+              >
+                <Upload className="w-3 h-3" /> Import .html
+              </button>
+            </>
+          )}
         </div>
 
         {!disabled && mode === 'visual' && (
@@ -277,6 +332,7 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
   const [testing, setTesting] = useState(false);
   const [sending, setSending] = useState(false);
   const [report, setReport] = useState<CampaignReport | null>(null);
+  const newTemplateHtmlInputRef = useRef<HTMLInputElement | null>(null);
 
   const [toast, setToast] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const notify = (tone: 'ok' | 'error', text: string) => {
@@ -420,10 +476,53 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
     }
   };
 
+  const handleImportTemplateHtmlFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { html: importedHtml, title, baseName } = await readHtmlFile(file);
+      const created = await marketingApi.createTemplate({
+        name: baseName.slice(0, 180),
+        category: 'custom',
+        description: `Import từ file ${file.name}`,
+        subject: (title || baseName || 'Thông tin khóa học mới từ TWings Academy').slice(0, 280),
+        previewText: '',
+        htmlBody: importedHtml,
+        brand: 'twings'
+      });
+      await loadAll();
+      setSubTab('templates');
+      setActive(null);
+      setActiveTemplate(created);
+      setPreviewHtml('');
+      notify('ok', `Đã import file “${file.name}” thành mẫu email mới.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Không import được file HTML');
+    }
+  };
+
   const handleTestSend = async () => {
     if (!active || !testEmail.trim()) return;
     setTesting(true);
     try {
+      if (canEdit && ['draft', 'scheduled', 'paused'].includes(active.status)) {
+        await marketingApi.updateCampaign(active.id, {
+          name: active.name,
+          template: active.template,
+          subject: active.subject,
+          previewText: active.previewText,
+          htmlBody: active.htmlBody,
+          brand: active.brand,
+          featuredCourseIds: active.featuredCourseIds,
+          targetListIds: active.targetListIds,
+          targetTagIds: active.targetTagIds,
+          excludeListIds: active.excludeListIds,
+          excludeTagIds: active.excludeTagIds,
+          excludeEnrolledFeatured: active.excludeEnrolledFeatured,
+          throttleSeconds: active.throttleSeconds
+        });
+      }
       const res = await marketingApi.testSendCampaign(active.id, testEmail.trim());
       notify(
         'ok',
@@ -483,13 +582,29 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
         {canEdit && (
           <div className="flex flex-wrap gap-2">
             {subTab === 'templates' ? (
-              <button
-                type="button"
-                onClick={handleCreateTemplate}
-                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Tạo mẫu mới
-              </button>
+              <>
+                <input
+                  ref={newTemplateHtmlInputRef}
+                  type="file"
+                  accept=".html,.htm,text/html"
+                  onChange={handleImportTemplateHtmlFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => newTemplateHtmlInputRef.current?.click()}
+                  className="px-4 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-100 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" /> Import file HTML
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateTemplate}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-700 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Tạo mẫu mới
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -625,8 +740,12 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
 
                 <VisualEmailEditor
                   html={activeTemplate.htmlBody}
-                  onChange={(htmlBody) => setActiveTemplate({ ...activeTemplate, htmlBody })}
+                  onChange={(htmlBody) => {
+                    setActiveTemplate({ ...activeTemplate, htmlBody });
+                    setPreviewHtml('');
+                  }}
                   disabled={!canEdit}
+                  onNotify={notify}
                 />
 
                 {canEdit && (
@@ -944,8 +1063,12 @@ export const EmailCampaignsPage: React.FC<{ courses: Course[] }> = ({ courses })
                 <div className="font-bold text-slate-900">3. Biên tập nội dung email (Trực quan / HTML)</div>
                 <VisualEmailEditor
                   html={active.htmlBody}
-                  onChange={(htmlBody) => setActive({ ...active, htmlBody })}
+                  onChange={(htmlBody) => {
+                    setActive({ ...active, htmlBody });
+                    setPreviewHtml('');
+                  }}
                   disabled={!isEditable}
+                  onNotify={notify}
                 />
               </div>
 
