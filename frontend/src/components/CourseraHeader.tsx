@@ -30,7 +30,7 @@ interface CourseraHeaderProps {
   onSearchChange: (query: string) => void;
   onSearchSubmit: () => void;
   onOpenConsultation: () => void;
-  onOpenReferral: () => void;
+  onOpenReferral?: () => void;
   /** Published courses, for search suggestions. */
   courses?: Course[];
   onOpenCourse?: (course: Course, intake?: Intake) => void;
@@ -43,7 +43,7 @@ export const CourseraHeader: React.FC<CourseraHeaderProps> = ({
   onSearchChange,
   onSearchSubmit,
   onOpenConsultation,
-  onOpenReferral,
+  onOpenReferral = () => undefined,
   courses = [],
   onOpenCourse,
 }) => {
