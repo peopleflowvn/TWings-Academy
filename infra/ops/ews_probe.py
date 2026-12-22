@@ -80,3 +80,11 @@ for mode in ("SaveOnly", "SendAndSaveCopy"):
             print("   body:", ews._summarize_non_xml(r.text))
     except Exception as exc:  # noqa: BLE001
         print(f"[real {mode}] ERR {type(exc).__name__}: {exc}")
+
+# --- Latest real results recorded by the app (EmailLog) ---
+from apps.notifications.models import EmailLog  # noqa: E402
+
+print("=== Latest EmailLog entries ===")
+for lg in EmailLog.objects.order_by("-created_at")[:8]:
+    err = (lg.error_message or "")[:400].replace("\n", " ")
+    print(lg.created_at.strftime("%d/%m %H:%M:%S"), lg.status, lg.template_code, "->", lg.recipient_email, "|", err)
