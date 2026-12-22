@@ -81,6 +81,11 @@ print(ews.check_ews_connection(sc[\"host\"] or \"email.tnginter.com\", sc[\"user
 " || true'
     ;;
 
+  ews-probe)
+    # Pipes infra/ops/ews_probe.py into the backend container (production network path, nothing is sent).
+    ssh vps 'cd /opt/twings && sudo docker compose exec -T backend python -' < "$(dirname "$0")/ews_probe.py" || true
+    ;;
+
   bootstrap)
     [[ "$CI_DEPLOY_PUBKEY" =~ ^ssh-ed25519\  ]] || { echo "repository variable CI_DEPLOY_PUBKEY missing"; exit 1; }
     # bootstrap.sh restarts Docker and rewrites sshd/firewall: only for a host that runs nothing else.
