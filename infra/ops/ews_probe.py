@@ -43,3 +43,40 @@ for label, body in PROBES.items():
     except Exception as exc:  # noqa: BLE001
         print(f"[{label}] ERR {type(exc).__name__}: {exc}")
 
+
+# --- Real-content probes: full wrapped template HTML, headers, and real SendAndSaveCopy to the mailbox itself ---
+from apps.marketing.templates_library import MSB_KHOA_09_HTML  # noqa: E402
+from apps.notifications import layout  # noqa: E402
+from apps.notifications.engine import interpolate  # noqa: E402
+
+ctx = {**ec.global_context("twings"), "first_name": "An", "full_name": "An", "courses": "", "unsubscribe_url": "https://twings.edu.vn/u"}
+real_html = layout.wrap(interpolate(MSB_KHOA_09_HTML, ctx), "twings")
+print("real html bytes:", len(real_html))
+for mode in ("SaveOnly", "SendAndSaveCopy"):
+    mime = ews._build_mime_bytes(
+        from_email="TWings Academy <training@twings.edu.vn>",
+        to="training@twings.edu.vn",
+        subject="[TEST] probe real content " + mode,
+        html=real_html,
+        cc=None,
+        bcc=None,
+        reply_to="",
+        attachments=None,
+        headers={"List-Unsubscribe": "<https://twings.edu.vn/u>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
+    )
+    print(mode, "mime bytes:", len(mime))
+    soap = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<soap:Envelope xmlns:soap="{ews._SOAP_NS}" xmlns:t="{ews._T_NS}" xmlns:m="{ews._M_NS}">'
+        f'<soap:Body><m:CreateItem MessageDisposition="{mode}"><m:Items><t:Message>'
+        f'<t:MimeContent CharacterSet="UTF-8">{base64.b64encode(mime).decode()}</t:MimeContent>'
+        "</t:Message></m:Items></m:CreateItem></soap:Body></soap:Envelope>"
+    )
+    try:
+        r = ews._post_ews(host, user, pw, soap, timeout=25)
+        print(f"[real {mode}] HTTP {r.status_code} {r.headers.get('Content-Type')} len={len(r.text)}")
+        print("   parsed:", ews._parse_ews_response(r.text)[:2])
+        if r.status_code >= 400 or "<s:Envelope" not in r.text:
+            print("   body:", ews._summarize_non_xml(r.text))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[real {mode}] ERR {type(exc).__name__}: {exc}")
