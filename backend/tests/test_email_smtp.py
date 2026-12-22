@@ -339,6 +339,36 @@ def test_quick_test_send_endpoint_supports_provider_override(staff_client, setti
     assert len(smtp_called) == 1
 
 
+def test_ews_mime_uses_base64_and_roundtrips_vietnamese():
+    import email
+    from email import policy
+
+    from apps.notifications import ews
+
+    html = (
+        "<html><body>"
+        "<p>Nếu bạn bè hoặc người thân đang tìm cơ hội thực tập có lương – nhận thưởng 1.000.000 VNĐ</p>"
+        "</body></html>"
+    )
+    raw = ews._build_mime_bytes(
+        from_email="TWings Academy <training@twings.edu.vn>",
+        to="hocvien@example.com",
+        subject="Chia sẻ cơ hội nghề Ngân hàng",
+        html=html,
+        cc=None,
+        bcc=None,
+        reply_to="",
+        attachments=None,
+        headers=None,
+    )
+    assert b"quoted-printable" not in raw.lower()
+    assert b"\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n")
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    assert msg["Subject"] == "Chia sẻ cơ hội nghề Ngân hàng"
+    assert "người thân" in msg.get_body(preferencelist=("html",)).get_content()
+    assert "người thân" in msg.get_body(preferencelist=("plain",)).get_content()
+
+
 def test_ews_md4_rfc_vectors_and_send_soap(staff_client, monkeypatch):
     from apps.notifications import ews
 

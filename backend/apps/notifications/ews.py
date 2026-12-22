@@ -18,6 +18,7 @@ import re
 import struct
 import time
 import xml.etree.ElementTree as ET
+from email import policy as email_policy
 from email.message import EmailMessage
 from email.utils import formatdate
 
@@ -404,7 +405,7 @@ def _build_mime_bytes(
     attachments: list[dict] | None,
     headers: dict[str, str] | None,
 ) -> bytes:
-    msg = EmailMessage()
+    msg = EmailMessage(policy=email_policy.SMTP)  # CRLF line endings, as Exchange expects in MimeContent
     if from_email:
         msg["From"] = from_email
     msg["To"] = to
@@ -419,12 +420,13 @@ def _build_mime_bytes(
     for h_name, h_val in (headers or {}).items():
         if h_name and h_val:
             msg[h_name] = h_val
+    # base64 transfer encoding: Exchange MimeContent import mangles quoted-printable UTF-8 ("=9D", "\ufffd").
     plain_text = _html_to_plain(html)
     if plain_text:
-        msg.set_content(plain_text)
-        msg.add_alternative(html, subtype="html")
+        msg.set_content(plain_text, cte="base64")
+        msg.add_alternative(html, subtype="html", cte="base64")
     else:
-        msg.set_content(html, subtype="html")
+        msg.set_content(html, subtype="html", cte="base64")
     for att in attachments or []:
         content_type = str(att.get("content_type") or "application/octet-stream")
         maintype, _, subtype = content_type.partition("/")

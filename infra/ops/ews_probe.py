@@ -85,6 +85,14 @@ for mode in ("SaveOnly", "SendAndSaveCopy"):
 from apps.notifications.models import EmailLog  # noqa: E402
 
 print("=== Latest EmailLog entries ===")
+import re  # noqa: E402
+
+from django.conf import settings  # noqa: E402
+
+print("PUBLIC_SITE_URL:", getattr(settings, "PUBLIC_SITE_URL", None), "| site_url():", ec.site_url())
 for lg in EmailLog.objects.order_by("-created_at")[:8]:
     err = (lg.error_message or "")[:400].replace("\n", " ")
     print(lg.created_at.strftime("%d/%m %H:%M:%S"), lg.status, lg.template_code, "->", lg.recipient_email, "|", err)
+last = EmailLog.objects.filter(status="sent").exclude(rendered_html="").order_by("-created_at").first()
+if last:
+    print("img src in last sent mail:", sorted(set(re.findall(r'<img[^>]+src="([^"]+)"', last.rendered_html)))[:6])
