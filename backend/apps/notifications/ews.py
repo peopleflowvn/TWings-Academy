@@ -11,12 +11,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html as html_lib
 import logging
 import os
+import re
 import struct
 import time
 import xml.etree.ElementTree as ET
-from xml.sax.saxutils import escape as xml_escape
+from email.message import EmailMessage
+from email.utils import formatdate
 
 import requests
 from requests.auth import AuthBase
@@ -285,10 +288,22 @@ def _post_ews(host: str, username: str, password: str, soap_xml: str, *, timeout
         return sess.post(
             url,
             data=soap_xml.encode("utf-8"),
-            headers={"Content-Type": "text/xml; charset=utf-8"},
+            headers={
+                "Content-Type": "text/xml; charset=utf-8",
+                "User-Agent": "TWings-Academy-EWS/1.0",
+            },
             auth=HttpNtlmV2Auth(username, password),
             timeout=timeout,
+            allow_redirects=False,
         )
+
+
+def _summarize_non_xml(text: str) -> str:
+    """Extract readable text from an HTML error/WAF page instead of raw <!DOCTYPE boilerplate."""
+    cleaned = re.sub(r"(?is)<(script|style)\b[^>]*>.*?</\1>", " ", text or "")
+    cleaned = html_lib.unescape(re.sub(r"<[^>]+>", " ", cleaned))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:260] or (text or "")[:250]
 
 
 def _parse_ews_response(xml_text: str) -> tuple[bool, str, str]:
@@ -296,7 +311,7 @@ def _parse_ews_response(xml_text: str) -> tuple[bool, str, str]:
     try:
         root = ET.fromstring(xml_text)  # noqa: S314 — trusted HTTPS response from configured Exchange server
     except ET.ParseError:
-        return False, xml_text[:250], ""
+        return False, _summarize_non_xml(xml_text), ""
 
     for elem in root.iter():
         if elem.tag.endswith("ResponseMessage"):
@@ -368,10 +383,60 @@ def check_ews_connection(host: str, username: str, password: str) -> dict:
     return {"ok": False, "provider": "ews", "detail": f"Exchange EWS từ chối: {detail}"}
 
 
-def _mailboxes_xml(addresses: list[str]) -> str:
-    return "".join(
-        f"<t:Mailbox><t:EmailAddress>{xml_escape(a)}</t:EmailAddress></t:Mailbox>" for a in addresses
-    )
+def _html_to_plain(html: str) -> str:
+    text = re.sub(r"(?is)<(script|style)\b[^>]*>.*?</\1>", " ", html or "")
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|tr|li|h[1-6])>", "\n", text)
+    text = html_lib.unescape(re.sub(r"<[^>]+>", "", text))
+    lines = [line.strip() for line in text.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _build_mime_bytes(
+    *,
+    from_email: str,
+    to: str,
+    subject: str,
+    html: str,
+    cc: list[str] | None,
+    bcc: list[str] | None,
+    reply_to: str,
+    attachments: list[dict] | None,
+    headers: dict[str, str] | None,
+) -> bytes:
+    msg = EmailMessage()
+    if from_email:
+        msg["From"] = from_email
+    msg["To"] = to
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    if bcc:
+        msg["Bcc"] = ", ".join(bcc)
+    if reply_to:
+        msg["Reply-To"] = reply_to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    for h_name, h_val in (headers or {}).items():
+        if h_name and h_val:
+            msg[h_name] = h_val
+    plain_text = _html_to_plain(html)
+    if plain_text:
+        msg.set_content(plain_text)
+        msg.add_alternative(html, subtype="html")
+    else:
+        msg.set_content(html, subtype="html")
+    for att in attachments or []:
+        content_type = str(att.get("content_type") or "application/octet-stream")
+        maintype, _, subtype = content_type.partition("/")
+        if not subtype:
+            maintype, subtype = "application", "octet-stream"
+        msg.add_attachment(
+            att["content"],
+            maintype=maintype,
+            subtype=subtype,
+            filename=att["filename"],
+        )
+    return msg.as_bytes()
 
 
 def send_ews_email(
@@ -382,43 +447,31 @@ def send_ews_email(
     to: str,
     subject: str,
     html: str,
+    from_email: str = "",
     cc: list[str] | None = None,
     bcc: list[str] | None = None,
     reply_to: str = "",
     attachments: list[dict] | None = None,
     headers: dict[str, str] | None = None,
 ) -> str:
-    """Send an HTML email via Exchange EWS CreateItem (HTTPS 443, NTLMv2). Raises ValueError on error."""
-    ext_props = ""
-    for h_name, h_val in (headers or {}).items():
-        if not (h_name and h_val):
-            continue
-        ext_props += (
-            "<t:ExtendedProperty>"
-            '<t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" '
-            f'PropertyName="{xml_escape(h_name)}" PropertyType="String"/>'
-            f"<t:Value>{xml_escape(h_val)}</t:Value>"
-            "</t:ExtendedProperty>"
-        )
+    """Send an HTML+plain MIME email via Exchange EWS CreateItem MimeContent (HTTPS 443, NTLMv2).
 
-    att_xml = ""
-    if attachments:
-        items = []
-        for a in attachments:
-            b64 = base64.b64encode(a["content"]).decode("ascii")
-            ct = xml_escape(str(a.get("content_type") or "application/octet-stream"))
-            items.append(
-                "<t:FileAttachment>"
-                f"<t:Name>{xml_escape(a['filename'])}</t:Name>"
-                f"<t:ContentType>{ct}</t:ContentType>"
-                f"<t:Content>{b64}</t:Content>"
-                "</t:FileAttachment>"
-            )
-        att_xml = f"<t:Attachments>{''.join(items)}</t:Attachments>"
-
-    cc_xml = f"<t:CcRecipients>{_mailboxes_xml(cc)}</t:CcRecipients>" if cc else ""
-    bcc_xml = f"<t:BccRecipients>{_mailboxes_xml(bcc)}</t:BccRecipients>" if bcc else ""
-    reply_xml = f"<t:ReplyTo>{_mailboxes_xml([reply_to])}</t:ReplyTo>" if reply_to else ""
+    Using Base64-encoded RFC 2822 MimeContent avoids raw HTML/CSS tags inside SOAP XML
+    (which can trigger corporate WAF XSS false positives on public EWS endpoints) while
+    preserving multipart/alternative text+HTML, custom headers, and attachments verbatim.
+    """
+    mime_bytes = _build_mime_bytes(
+        from_email=from_email,
+        to=to,
+        subject=subject,
+        html=html,
+        cc=cc,
+        bcc=bcc,
+        reply_to=reply_to,
+        attachments=attachments,
+        headers=headers,
+    )
+    mime_b64 = base64.b64encode(mime_bytes).decode("ascii")
 
     soap = (
         '<?xml version="1.0" encoding="utf-8"?>'
@@ -426,12 +479,7 @@ def send_ews_email(
         "<soap:Body>"
         '<m:CreateItem MessageDisposition="SendAndSaveCopy">'
         "<m:Items><t:Message>"
-        f"<t:Subject>{xml_escape(subject)}</t:Subject>"
-        f'<t:Body BodyType="HTML">{xml_escape(html)}</t:Body>'
-        f"{att_xml}"
-        f"{ext_props}"
-        f"<t:ToRecipients>{_mailboxes_xml([to])}</t:ToRecipients>"
-        f"{cc_xml}{bcc_xml}{reply_xml}"
+        f'<t:MimeContent CharacterSet="UTF-8">{mime_b64}</t:MimeContent>'
         "</t:Message></m:Items>"
         "</m:CreateItem>"
         "</soap:Body></soap:Envelope>"
@@ -444,8 +492,11 @@ def send_ews_email(
 
     if resp.status_code == 401:
         raise ValueError("Đăng nhập Exchange EWS thất bại (401): kiểm tra tài khoản và mật khẩu.")
+    if resp.status_code in (301, 302, 303, 307, 308):
+        loc = resp.headers.get("Location", "")
+        raise ValueError(f"Exchange EWS chuyển hướng HTTP {resp.status_code} ({loc[:180]}).")
     if resp.status_code >= 400:
-        raise ValueError(f"Exchange EWS trả lỗi HTTP {resp.status_code}: {resp.text[:250]}")
+        raise ValueError(f"Exchange EWS trả lỗi HTTP {resp.status_code}: {_summarize_non_xml(resp.text)}")
 
     ok, detail, item_id = _parse_ews_response(resp.text)
     if not ok:

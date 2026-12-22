@@ -408,9 +408,19 @@ def test_ews_md4_rfc_vectors_and_send_soap(staff_client, monkeypatch):
     assert msg_id and msg_id.startswith("ews:")
     assert captured["host"] == "email.tnginter.com"
     assert captured["username"] == r"rox\training"
-    assert "hocvien@example.com" in captured["soap"]
-    assert "List-Unsubscribe" in captured["soap"]
-    assert "lich.ics" in captured["soap"]
+    assert '<t:MimeContent CharacterSet="UTF-8">' in captured["soap"]
+    # Raw HTML tags must NOT appear in SOAP XML (prevents corporate WAF XSS false positives).
+    assert "&lt;html" not in captured["soap"].lower()
+    import base64
+    import re
+
+    m = re.search(r'<t:MimeContent CharacterSet="UTF-8">([^<]+)</t:MimeContent>', captured["soap"])
+    assert m is not None
+    decoded_mime = base64.b64decode(m.group(1)).decode("utf-8", "replace")
+    assert "hocvien@example.com" in decoded_mime
+    assert "List-Unsubscribe" in decoded_mime
+    assert "lich.ics" in decoded_mime
+    assert "text/plain" in decoded_mime and "text/html" in decoded_mime
 
     admin = staff_client(Role.SUPER_ADMIN)
     chk = admin.post("/api/v1/staff/emails/settings/check/", {"provider": "ews"}, format="json")

@@ -238,6 +238,7 @@ def send_email(
                         host=smtp_cfg["host"],
                         username=smtp_cfg["username"],
                         password=smtp_cfg["password"],
+                        from_email=b["sender"],
                         to=cur_to,
                         subject=cur_subject,
                         html=wrapped_html,
