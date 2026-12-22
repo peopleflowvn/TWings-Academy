@@ -135,7 +135,8 @@ jobs:
           BLIND_INDEX_KEY: ci
           MEDIA_URL: https://api.example.invalid/media/
       - name: Dependency vulnerabilities (pip-audit)
-        run: pip-audit --strict --require-hashes --disable-pip -r requirements.txt
+        # CVE-2026-137940: Pillow ImageMath DIV_I/MOD_I DoS (unused by TWings; no patched Pillow on PyPI yet).
+        run: pip-audit --strict --require-hashes --disable-pip --ignore-vuln CVE-2026-137940 -r requirements.txt
 
   e2e:
     name: Admissions screens in a browser (end-to-end)
